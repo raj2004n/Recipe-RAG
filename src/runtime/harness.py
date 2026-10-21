@@ -137,15 +137,38 @@ def build_prompt_builder(snapshot, tokenizer) -> PromptBuilder:
     )
 
 
-def build_generator(snapshot, tokenizer) -> Generator:
+def build_generator(
+    snapshot,
+    tokenizer,
+    *,
+    max_input_tokens: int | None = None,
+    adapter_path: str | None = None,
+    use_adapter: bool = True,
+) -> Generator:
+    """Build the serving generator, with optional overrides for a run.
+
+    The cap defaults to the snapshot's generator config, which is the sealed
+    value a deployment uses. A caller that needs a different cap, such as an
+    evaluation notebook matching a judge's context window, passes one here.
+    The adapter likewise defaults to the sealed config; `adapter_path` names a
+    different adapter, and `use_adapter=False` runs the base checkpoint with no
+    adapter at all.
+    """
     gen_cfg = snapshot.base_config["generator"]
+    resolved_adapter = (
+        adapter_path if adapter_path is not None else gen_cfg["adapter_path"]
+    ) if use_adapter else None
     return Generator(
         model_id=gen_cfg["model_id"],
-        max_input_tokens=gen_cfg["max_input_tokens"],
+        max_input_tokens=(
+            gen_cfg["max_input_tokens"]
+            if max_input_tokens is None
+            else max_input_tokens
+        ),
         max_new_tokens=gen_cfg["max_new_tokens"],
         truncation=gen_cfg["truncation"],
         return_tensors=gen_cfg["return_tensors"],
-        adapter_path=gen_cfg["adapter_path"],
+        adapter_path=resolved_adapter,
         tokenizer=tokenizer,
     )
 

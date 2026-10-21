@@ -36,7 +36,20 @@ _MLFLOW_EXPERIMENT = "rag-generation-eval"
 
 def parse_args():
     parser = argparse.ArgumentParser()
-    return add_common_args(parser).parse_args()
+    add_common_args(parser)
+    adapter = parser.add_mutually_exclusive_group()
+    adapter.add_argument(
+        "--no-adapter",
+        action="store_true",
+        help="Run the snapshot's base checkpoint without its LoRA adapter.",
+    )
+    adapter.add_argument(
+        "--adapter-path",
+        type=str,
+        default=None,
+        help="Attach this adapter instead of the snapshot's.",
+    )
+    return parser.parse_args()
 
 
 def _print_results(results: dict) -> None:
@@ -71,7 +84,12 @@ def main():
 
     tokenizer = tokenizer_for(snapshot)
     prompt_builder = build_prompt_builder(snapshot, tokenizer)
-    generator = build_generator(snapshot, tokenizer)
+    generator = build_generator(
+        snapshot,
+        tokenizer,
+        adapter_path=args.adapter_path,
+        use_adapter=not args.no_adapter,
+    )
 
     evaluator = GeneratorEvaluator(
         prompt_builder=prompt_builder,
@@ -91,12 +109,17 @@ def main():
 
     with begin_mlflow_run(_MLFLOW_EXPERIMENT, run_name):
         gen_cfg = snapshot.base_config["generator"]
+        effective_adapter = (
+            None
+            if args.no_adapter
+            else (args.adapter_path or gen_cfg.get("adapter_path"))
+        )
         params = {
             "strategy": strategy,
             "snapshot_name": folder,
             "dataset_key": snapshot.dataset_key,
             "generator_model_id": gen_cfg["model_id"],
-            "generator_adapter_path": gen_cfg.get("adapter_path") or "",
+            "generator_adapter_path": effective_adapter or "",
             "judge_model_id": judge_cfg["model_id"],
             "judge_temperature": judge_cfg["temperature"],
             "judge_calls": judge_cfg["judge_calls"],
