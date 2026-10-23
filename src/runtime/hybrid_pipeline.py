@@ -45,10 +45,13 @@ class HybridPipeline:
             batch_size=cfg["encoder"]["batch_size"],
             normalize_embeddings=cfg["encoder"]["normalize_embeddings"],
         )
+        # The dense cutoff is a serving decision for the dense-only pipeline.
+        # Applied here it would drop dense candidates before fusion, so the
+        # hybrid receives the full dense ranking and lets the reranker decide.
         indexer = Indexer(
             index_type=cfg["indexer"]["type"],
             dimension=cfg["indexer"]["dimension"],
-            score_threshold=cfg["retriever"]["score_threshold"],
+            score_threshold=None,
         )
         indexer.set_indexed_sets(snapshot.indexed_chunk_sets)
         self.dense_retriever = Retriever(
@@ -66,6 +69,7 @@ class HybridPipeline:
         self.bm25_retriever = BM25Retriever(
             indexed_chunk_set=snapshot.bm25_indexed_chunk_sets[0],
             tokenizer=Tokenizer(),
+            top_k=hybrid_cfg["retrieval"]["top_k_sparse"],
         )
 
         # fuse and rerank
@@ -122,8 +126,13 @@ class HybridPipeline:
         return self.generator
 
 
-    def query(self, query: str, k: int = 3) -> dict:
-        """Full RAG query: fuse, rerank, fetch recipe, prompt, generate."""
+    def query(self, query: str, k: int | None = None) -> dict:
+        """Full RAG query: fuse, rerank, fetch recipe, prompt, generate.
+
+        The default window is the configured `final_top_k`, the number of
+        whole recipes the prompt is built from after dedupe.
+        """
+        k = self._final_top_k if k is None else k
         fused = self.fuser.fuse(
             dense=self.dense_retriever.retrieve(query),
             sparse=self.bm25_retriever.retrieve(query),
@@ -153,15 +162,17 @@ class HybridPipeline:
         }
 
 
-    def debug_query(self, query: str, k: int = 3) -> tuple[list[dict], str, tuple[str, str]]:
+    def debug_query(self, query: str, k: int | None = None) -> tuple[list[dict], str, tuple[str, str]]:
         """Retrieval-only split: fuse, rerank, and resolve chunks to whole recipes.
 
         Mirrors DensePipeline.debug_query: it runs the full retrieval path but
         stops before generation. Returns the deduped recipes the generator
         would see, in rank order, plus the prompt that would be built from
-        them. The window is capped by the reranker's top_n, so a k larger
-        than that returns at most that many recipes.
+        them. The window defaults to `final_top_k` and is capped by the
+        reranker's top_n, so a k larger than that returns at most that many
+        recipes.
         """
+        k = self._final_top_k if k is None else k
         fused = self.fuser.fuse(
             dense=self.dense_retriever.retrieve(query),
             sparse=self.bm25_retriever.retrieve(query),

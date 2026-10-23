@@ -33,6 +33,12 @@ logger = logging.getLogger(__name__)
 
 _MLFLOW_EXPERIMENT = "rag-generation-eval"
 
+# The recipe-count sweep's wider limits, applied here so the comparison uses
+# the same context and input budget: a 12000-token context and the judge's
+# 16384-token window.
+MAX_CONTEXT_TOKENS = 12000
+MAX_INPUT_TOKENS = 16384
+
 
 def parse_args():
     parser = argparse.ArgumentParser()
@@ -60,6 +66,41 @@ def _print_results(results: dict) -> None:
         print_scores(scores, indent="    ")
 
 
+def _generation_diagnostics(results: dict, tokenizer, max_new_tokens: int) -> dict:
+    """Length and context diagnostics the judged metrics do not carry.
+
+    Output length is measured by re-encoding the generated text without special
+    tokens, which is the notebook's approximation of what the decoder produced.
+    `capped_rate` is the share of rows whose answer reached the configured cap.
+    """
+    per_row = results["per_row"]
+    if not per_row:
+        return {}
+    token_counts = [
+        len(tokenizer.encode(row["generated"], add_special_tokens=False))
+        for row in per_row
+    ]
+    return {
+        "truncated_rate": (
+            sum(row["context_truncated"] for row in per_row) / len(per_row)
+        ),
+        "mean_output_tokens": sum(token_counts) / len(token_counts),
+        "max_output_tokens": max(token_counts),
+        "capped_rate": (
+            sum(count >= max_new_tokens for count in token_counts) / len(token_counts)
+        ),
+    }
+
+
+def _print_diagnostics(diagnostics: dict) -> None:
+    print("\n[golden] generation diagnostics")
+    for metric, value in diagnostics.items():
+        if metric == "max_output_tokens":
+            print(f"  {metric}: {int(value)}")
+        else:
+            print(f"  {metric}: {value:.4f}")
+
+
 def main():
     configure_logging()
     args = parse_args()
@@ -84,9 +125,11 @@ def main():
 
     tokenizer = tokenizer_for(snapshot)
     prompt_builder = build_prompt_builder(snapshot, tokenizer)
+    prompt_builder.max_context_tokens = MAX_CONTEXT_TOKENS
     generator = build_generator(
         snapshot,
         tokenizer,
+        max_input_tokens=MAX_INPUT_TOKENS,
         adapter_path=args.adapter_path,
         use_adapter=not args.no_adapter,
     )
@@ -99,9 +142,13 @@ def main():
         judge_calls=judge_cfg["judge_calls"],
     )
     results = evaluator.evaluate(rows)
+    diagnostics = _generation_diagnostics(
+        results, tokenizer, generator.max_new_tokens
+    )
 
     if args.no_mlflow:
         _print_results(results)
+        _print_diagnostics(diagnostics)
         return
 
     run_name = f"eval-gen-{strategy}-{folder}-{time.strftime('%Y%m%d-%H%M%S')}"
@@ -120,6 +167,9 @@ def main():
             "dataset_key": snapshot.dataset_key,
             "generator_model_id": gen_cfg["model_id"],
             "generator_adapter_path": effective_adapter or "",
+            "generator_max_input_tokens": MAX_INPUT_TOKENS,
+            "generator_max_new_tokens": gen_cfg["max_new_tokens"],
+            "max_context_tokens": prompt_builder.max_context_tokens,
             "judge_model_id": judge_cfg["model_id"],
             "judge_temperature": judge_cfg["temperature"],
             "judge_calls": judge_cfg["judge_calls"],
@@ -134,6 +184,8 @@ def main():
         mlflow.log_params(params)
 
         for metric, value in results["slice"].items():
+            mlflow.log_metric(metric, value)
+        for metric, value in diagnostics.items():
             mlflow.log_metric(metric, value)
         for query_type, scores in results["query_type"].items():
             for metric, value in scores.items():

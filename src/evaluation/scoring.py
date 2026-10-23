@@ -9,6 +9,10 @@ JUDGED_DIMENSIONS = (
 
 _CORE_DIMENSIONS = ("constraint_satisfaction", "query_relevance", "faithfulness")
 
+RUBRIC_ITEM_IDS = ("G1", "G2", "G3", "G4")
+REQUEST_ITEMS = ("G1", "G2")
+CONTEXT_ITEMS = ("G3", "G4")
+
 
 def mean(values: Sequence[float]) -> float | None:
     """Mean of the non-None values, or None when every value is missing."""
@@ -54,6 +58,39 @@ def judgment(core_verdicts: Sequence, expectedness_verdicts: Sequence) -> tuple[
     disagreement = {dim: disagrees(values[dim]) for dim in _CORE_DIMENSIONS}
     disagreement["expectedness"] = disagrees(expectedness)
     return scores, disagreement
+
+
+def rubric_judgment(verdict_calls: Sequence) -> dict[str, dict]:
+    """Per-item pass and disagreement from one row's repeated rubric calls.
+
+    An item passes only when every successful call answered YES, so a split
+    between the calls is a fail. Failed calls are skipped; an item with no
+    successful call carries None for both fields rather than a false zero.
+    """
+    items = {}
+    for item_id in RUBRIC_ITEM_IDS:
+        answers = []
+        for verdict in verdict_calls:
+            if verdict is None:
+                continue
+            answer = next(
+                (v.answer for v in verdict.verdicts if v.id == item_id), None
+            )
+            if answer is not None:
+                answers.append(answer)
+        items[item_id] = {
+            "pass": all(answer == "YES" for answer in answers) if answers else None,
+            "disagreement": len(set(answers)) > 1 if answers else None,
+        }
+    return items
+
+
+def items_pass(items: dict[str, dict], ids: Sequence[str]) -> bool | None:
+    """Whether every named item passed, or None when one has no verdict."""
+    values = [items[item_id]["pass"] for item_id in ids]
+    if any(value is None for value in values):
+        return None
+    return all(values)
 
 
 def budget_texts(texts: Sequence[str], tokenizer, max_tokens: int) -> list[str]:

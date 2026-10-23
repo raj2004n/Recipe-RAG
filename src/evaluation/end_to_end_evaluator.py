@@ -3,21 +3,28 @@ from collections.abc import Sequence
 
 from ..domain.recipe_format import recipe_to_string
 from .generator_evaluator import structural_checks
-from .scoring import aggregate, budget_texts, judgment, mean
+from .scoring import (
+    CONTEXT_ITEMS,
+    REQUEST_ITEMS,
+    RUBRIC_ITEM_IDS,
+    budget_texts,
+    items_pass,
+    mean,
+    rubric_judgment,
+)
 
 
 logger = logging.getLogger(__name__)
 
 
 class EndToEndEvaluator:
-    """Scores the full pipeline on golden rows, retrieval included.
+    """Scores generation on the ranked context saved by the retrieval stage.
 
-    prompt_builder, generator, and judge are injected exactly as in the
-    generator evaluator, and retrieve(query, k) returns recipe dicts in rank
-    order. k is the serving top-k the context is built from, so it should
-    match the snapshot's prompting configuration. The judge context and the
-    novelty reference are the retrieved recipes, mirroring what the generator
-    actually saw.
+    retrieval maps a row's query_id to its ranked recipe ids. The evaluator
+    takes the first k of that list, resolves those ids against the corpus, and
+    gives the generator the same prompt and the judge the same context the
+    service would. The judge answers the fixed binary rubric twice per row; a
+    row is a retrieval hit when any ground-truth recipe is in the k window.
     """
 
     def __init__(
@@ -25,26 +32,31 @@ class EndToEndEvaluator:
         prompt_builder,
         generator,
         judge,
-        retrieve,
+        recipes_by_id: dict[int, dict],
+        retrieval: dict[str, Sequence[int]],
         k: int = 3,
         judge_calls: int = 2,
     ):
         self.prompt_builder = prompt_builder
         self.generator = generator
         self.judge = judge
-        self.retrieve = retrieve
+        self.recipes_by_id = recipes_by_id
+        self.retrieval = retrieval
         self.k = k
         self.judge_calls = judge_calls
 
     def evaluate(self, rows: Sequence[dict]) -> dict:
-        """Score every row and aggregate over the slice and per query type.
+        """Score every row and aggregate over the slice, query type and hit split."""
+        missing = [
+            self._row_key(row) for row in rows
+            if self._row_key(row) not in self.retrieval
+        ]
+        if missing:
+            raise ValueError(
+                "retrieval artifact has no ranked ids for "
+                f"{len(missing)} rows, first: {missing[0]!r}"
+            )
 
-        A row without a verified reference answer is scored on the three core
-        dimensions only, since the expectedness judge needs the reference
-        answer to compare against. The slice aggregate adds the retrieval
-        diagnostics (golden recall and the both-retrieved rate) to the judged
-        dimensions and structural rates.
-        """
         per_row = [self._evaluate_row(row) for row in rows]
         query_types = sorted({row.get("query_type") for row in per_row})
         return {
@@ -56,7 +68,20 @@ class EndToEndEvaluator:
                 )
                 for query_type in query_types
             },
+            "retrieval_hit": {
+                "hit": self._aggregate(
+                    [r for r in per_row if r["retrieval_hit"]]
+                ),
+                "miss": self._aggregate(
+                    [r for r in per_row if not r["retrieval_hit"]]
+                ),
+            },
         }
+
+    @staticmethod
+    def _row_key(row: dict) -> str:
+        """The key a row's ranked ids are stored under."""
+        return row["query_id"] if row.get("query_id") is not None else row["query"]
 
     def _budgeted_texts(self, texts: Sequence[str]) -> list[str]:
         """The texts the prompt builder will keep under its token budget."""
@@ -68,10 +93,21 @@ class EndToEndEvaluator:
 
     def _evaluate_row(self, row: dict) -> dict:
         query = row["query"]
-        golden_ids = list(row["recipe_ids"])
-        reference_answer = row.get("answer")
+        ranked_ids = list(self.retrieval[self._row_key(row)])[: self.k]
 
-        recipes = list(self.retrieve(query, self.k))
+        recipes = [
+            self.recipes_by_id[rid]
+            for rid in ranked_ids
+            if rid in self.recipes_by_id
+        ]
+        missing = [
+            rid for rid in ranked_ids if rid not in self.recipes_by_id
+        ]
+        if missing:
+            logger.warning(
+                "row has retrieved ids missing from the corpus: %s", missing
+            )
+
         texts = [recipe_to_string(recipe) for recipe in recipes]
         included = self._budgeted_texts(texts)
         context = "\n\n".join(included)
@@ -84,54 +120,81 @@ class EndToEndEvaluator:
 
         flags = structural_checks(response, texts)
 
-        core_verdicts = [
-            self.judge.score_core(query, context, response)
+        verdicts = [
+            self.judge.score_rubric(query, context, response)
             for _ in range(self.judge_calls)
         ]
-        expectedness_verdicts = (
-            [
-                self.judge.score_expectedness(query, reference_answer, response)
-                for _ in range(self.judge_calls)
-            ]
-            if reference_answer
-            else []
-        )
-        scores, disagreement = judgment(core_verdicts, expectedness_verdicts)
+        items = rubric_judgment(verdicts)
 
-        retrieved_ids = [recipe["recipe_id"] for recipe in recipes]
-        golden = set(golden_ids)
-        retrieved = set(retrieved_ids)
-        golden_recall = (len(retrieved & golden) / len(golden)) if golden else 0.0
-        retrieval_success = bool(golden and golden <= retrieved)
+        ground_truth = set(row["recipe_ids"])
+        retrieval_hit = bool(ground_truth & set(ranked_ids))
 
         return {
+            "query_id": row.get("query_id"),
             "query": query,
             "query_type": row.get("query_type"),
-            "recipe_ids": golden_ids,
-            "retrieved_recipe_ids": retrieved_ids,
-            "golden_recall": golden_recall,
-            "retrieval_success": retrieval_success,
+            "recipe_ids": list(row["recipe_ids"]),
+            "retrieved_recipe_ids": ranked_ids,
+            "missing_recipe_ids": missing,
+            "retrieval_hit": retrieval_hit,
             "context_truncated": len(included) < len(texts),
             "generated": response,
             "structural": flags,
-            "scores": scores,
-            "disagreement": disagreement,
-            "core_judge": [
-                v.model_dump() if v else None for v in core_verdicts
-            ],
-            "expectedness_judge": [
-                v.model_dump() if v else None for v in expectedness_verdicts
+            "rubric": items,
+            "request_pass": items_pass(items, REQUEST_ITEMS),
+            "context_pass": items_pass(items, CONTEXT_ITEMS),
+            "rubric_judge": [
+                v.model_dump() if v else None for v in verdicts
             ],
         }
 
-    def _aggregate(self, rows: Sequence[dict]) -> dict:
-        """Judged-dimension aggregates plus the retrieval diagnostics."""
-        result = aggregate(rows)
-        if rows:
-            result["retrieval.golden_recall"] = mean(
-                [row["golden_recall"] for row in rows]
-            )
-            result["retrieval.both_ground_truth_rate"] = mean(
-                [1.0 if row["retrieval_success"] else 0.0 for row in rows]
+    @classmethod
+    def _aggregate(cls, rows: Sequence[dict]) -> dict:
+        """Item pass rates, the two summary passes, and the hit rate."""
+        result: dict[str, float | int] = {"rows": len(rows)}
+        if not rows:
+            return result
+
+        result["retrieval_hit_rate"] = mean(
+            [1.0 if row["retrieval_hit"] else 0.0 for row in rows]
+        )
+
+        for item_id in RUBRIC_ITEM_IDS:
+            passes = [
+                1.0 if row["rubric"][item_id]["pass"] else 0.0
+                for row in rows
+                if row["rubric"][item_id]["pass"] is not None
+            ]
+            if passes:
+                result[f"rubric.{item_id}.pass_rate"] = sum(passes) / len(passes)
+            disagreements = [
+                row["rubric"][item_id]["disagreement"]
+                for row in rows
+                if row["rubric"][item_id]["disagreement"] is not None
+            ]
+            if disagreements:
+                result[f"rubric.{item_id}.disagreement"] = (
+                    sum(disagreements) / len(disagreements)
+                )
+
+        for name in ("request_pass", "context_pass"):
+            values = [
+                1.0 if row[name] else 0.0
+                for row in rows
+                if row[name] is not None
+            ]
+            if values:
+                result[f"{name}_rate"] = sum(values) / len(values)
+
+        result["structure_pass_rate"] = (
+            sum(1 for row in rows if row["structural"]["structure_pass"])
+            / len(rows)
+        )
+        flag_names = [
+            name for name in rows[0]["structural"] if name != "structure_pass"
+        ]
+        for name in flag_names:
+            result[f"flag.{name}"] = (
+                sum(1 for row in rows if row["structural"][name]) / len(rows)
             )
         return result

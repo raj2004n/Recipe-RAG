@@ -15,14 +15,12 @@ from src.runtime.harness import (
     begin_mlflow_run,
     build_generator,
     build_judge,
-    build_pipeline,
     build_prompt_builder,
     judge_config,
     load_recipes_by_id,
     load_rows,
     load_snapshot,
     print_scores,
-    probe_judge,
     resolve_recipes_path,
     resolve_snapshot_folder,
     tokenizer_for,
@@ -40,7 +38,12 @@ _DENSE_SERVING_K = 3
 
 def parse_args():
     parser = argparse.ArgumentParser()
-    return add_common_args(parser).parse_args()
+    add_common_args(parser, with_probe=False)
+    parser.add_argument(
+        "--retrieval", type=str, required=True,
+        help="Ranked-id JSON written by evaluate_retrieval --out.",
+    )
+    return parser.parse_args()
 
 
 def _serving_k(snapshot) -> int:
@@ -48,28 +51,30 @@ def _serving_k(snapshot) -> int:
     for hybrid, which is already deduped to whole recipes."""
     if snapshot.retrieval_strategy == "hybrid":
         return snapshot.base_config["hybrid"]["prompt"]["final_top_k"]
-    return _DENSE_SERVING_K
+    return snapshot.base_config["retriever"].get("top_k", _DENSE_SERVING_K)
 
 
-def _retrieve_recipes(pipeline, snapshot, recipes_by_id):
-    """A retrieve callable serving whole recipes in rank order for the strategy.
-
-    Hybrid's debug_query already resolves chunks to whole recipes; dense
-    returns RetrievalResult objects, which are resolved back to recipes
-    through the registered corpus so the two strategies feed the evaluator,
-    and therefore the judge context and the prompt, identical shapes.
-    """
-    if snapshot.retrieval_strategy == "hybrid":
-        return lambda query, k: pipeline.debug_query(query, k)[0]
-
-    def retrieve(query, k):
-        return [
-            recipes_by_id[r.chunk.recipe_id]
-            for r in pipeline.debug_query(query, k)[0]
-            if r.chunk.recipe_id in recipes_by_id
-        ]
-
-    return retrieve
+def _load_retrieval(path: str, snapshot_name: str) -> tuple[int, dict[str, list[int]]]:
+    """The ranked ids the retrieval stage saved for this snapshot."""
+    data = json.loads(Path(path).read_text())
+    if data.get("snapshot_name") != snapshot_name:
+        raise SystemExit(
+            f"retrieval artifact is for {data.get('snapshot_name')!r}, "
+            f"not {snapshot_name!r}"
+        )
+    rows = data.get("slices", {}).get("retrieval")
+    if rows is None:
+        raise SystemExit(
+            "retrieval artifact has no 'retrieval' slice; rerun "
+            "evaluate_retrieval without --queries"
+        )
+    ranked = {}
+    for row in rows:
+        query_id = row.get("query_id")
+        if query_id is None:
+            raise SystemExit("retrieval artifact row has no query_id")
+        ranked[query_id] = list(row["retrieved_ids"])
+    return int(data["serving_k"]), ranked
 
 
 def _print_results(results: dict) -> None:
@@ -77,6 +82,9 @@ def _print_results(results: dict) -> None:
     print_scores(results["slice"])
     for query_type, scores in results["query_type"].items():
         print(f"  [{query_type}]")
+        print_scores(scores, indent="    ")
+    for bucket, scores in results["retrieval_hit"].items():
+        print(f"  [retrieval {bucket}]")
         print_scores(scores, indent="    ")
 
 
@@ -92,18 +100,15 @@ def main():
 
     recipes_path = resolve_recipes_path(snapshot)
     recipes_by_id = load_recipes_by_id(recipes_path)
-    pipeline = build_pipeline(snapshot, recipes_path)
-    retrieve = _retrieve_recipes(pipeline, snapshot, recipes_by_id)
+    serving_k, retrieval = _load_retrieval(args.retrieval, folder)
+    if serving_k != k:
+        raise SystemExit(
+            f"retrieval artifact saved k={serving_k}, snapshot serves k={k}"
+        )
 
     judge_cfg = judge_config()
-    rows = load_rows(DATA_PATHS["eval_answers"], limit=args.limit, verified=True)
-    logger.info("evaluating golden rows=%d", len(rows))
-
-    if args.probe_judge:
-        # The probe scores the reference answer as a stand-in response, so it
-        # needs neither the tokenizer nor the generator.
-        probe_judge(judge_cfg, rows[0], recipes_by_id)
-        return
+    rows = load_rows(DATA_PATHS["eval_retrieval_queries"], limit=args.limit)
+    logger.info("evaluating retrieval rows=%d", len(rows))
 
     tokenizer = tokenizer_for(snapshot)
     prompt_builder = build_prompt_builder(snapshot, tokenizer)
@@ -113,7 +118,8 @@ def main():
         prompt_builder=prompt_builder,
         generator=generator,
         judge=build_judge(judge_cfg),
-        retrieve=retrieve,
+        recipes_by_id=recipes_by_id,
+        retrieval=retrieval,
         k=k,
         judge_calls=judge_cfg["judge_calls"],
     )
@@ -140,7 +146,8 @@ def main():
             "judge_calls": judge_cfg["judge_calls"],
             "judge_prompt_hash": judge_prompt_hash(),
             "rows": len(rows),
-            "eval_file": DATA_PATHS["eval_answers"],
+            "eval_file": DATA_PATHS["eval_retrieval_queries"],
+            "retrieval_file": args.retrieval,
         }
         if judge_cfg.get("seed") is not None:
             params["judge_seed"] = judge_cfg["seed"]
@@ -153,8 +160,12 @@ def main():
         for query_type, scores in results["query_type"].items():
             for metric, value in scores.items():
                 mlflow.log_metric(f"{query_type}.{metric}", value)
+        for bucket, scores in results["retrieval_hit"].items():
+            for metric, value in scores.items():
+                mlflow.log_metric(f"retrieval.{bucket}.{metric}", value)
 
-        mlflow.log_artifact(DATA_PATHS["eval_answers"])
+        mlflow.log_artifact(DATA_PATHS["eval_retrieval_queries"])
+        mlflow.log_artifact(args.retrieval)
 
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "results_e2e.json"

@@ -12,7 +12,7 @@ def _fixed_retrieve(ranked):
 
 def test_evaluate_returns_per_row_slice_and_query_type():
     rows = [
-        {"query": "q1", "query_type": "recipe_variation", "recipe_ids": [61, 232]},
+        {"query_id": "q1", "query": "q1", "query_type": "recipe_variation", "recipe_ids": [61, 232]},
         {"query": "q2", "query_type": "recipe_variation", "recipe_ids": [191]},
         {"query": "q3", "query_type": "recipe", "recipe_ids": [999]},
     ]
@@ -22,6 +22,7 @@ def test_evaluate_returns_per_row_slice_and_query_type():
 
     # Per-row: q1 matches the worked example.
     q1 = result["per_row"][0]
+    assert q1["query_id"] == "q1"
     assert q1["retrieved_ids"] == [191, 61, 232]
     assert q1["scores"]["recall@3"] == pytest.approx(1.0)
     assert q1["scores"]["mrr@2"] == pytest.approx(0.5)

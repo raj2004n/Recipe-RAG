@@ -1,8 +1,7 @@
 import pytest
 
 from src.evaluation.end_to_end_evaluator import EndToEndEvaluator
-from src.evaluation.generator_evaluator import CoreVerdict, ExpectednessVerdict
-from src.evaluation.scoring import JUDGED_DIMENSIONS
+from src.evaluation.generator_evaluator import RubricItemVerdict, RubricVerdict
 
 
 WELL_FORMED = (
@@ -45,23 +44,28 @@ class _Generator:
 
 
 class _StubJudge:
-    """Returns queued verdicts, one per call, cycling per row."""
+    """Returns queued rubric verdicts, one per call, in order."""
 
-    def __init__(self, core, expectedness=()):
-        self._core = list(core)
-        self._expectedness = list(expectedness)
-        self.core_calls = []
-        self.expectedness_calls = []
+    def __init__(self, verdicts):
+        self._verdicts = list(verdicts)
+        self.calls = []
 
-    def score_core(self, query, context, response):
-        self.core_calls.append((query, context, response))
-        return self._core.pop(0)
+    def score_rubric(self, query, context, response):
+        self.calls.append((query, context, response))
+        return self._verdicts.pop(0)
 
-    def score_expectedness(self, query, reference_answer, response):
-        self.expectedness_calls.append(query)
-        if not self._expectedness:
-            return ExpectednessVerdict(expectedness=2)
-        return self._expectedness.pop(0)
+
+def _verdict(**answers):
+    return RubricVerdict(
+        verdicts=[
+            RubricItemVerdict(id=item_id, answer=answer)
+            for item_id, answer in answers.items()
+        ]
+    )
+
+
+def _all_yes():
+    return _verdict(G1="YES", G2="YES", G3="YES", G4="YES")
 
 
 def _recipe(recipe_id):
@@ -77,198 +81,132 @@ def _recipe(recipe_id):
     }
 
 
-def _row(recipe_id, query_type="recipe_variation", with_answer=True):
-    row = {
-        "query": f"adapt recipe {recipe_id}",
+def _row(query_id="q1", query_type="semantic", recipe_ids=(1, 2, 3)):
+    return {
+        "query_id": query_id,
+        "query": f"request {query_id}",
         "query_type": query_type,
-        "recipe_ids": [recipe_id, recipe_id + 100],
+        "recipe_ids": list(recipe_ids),
     }
-    if with_answer:
-        row["answer"] = "a reference answer"
-    return row
 
 
-def _evaluator(retrieve, judge, max_context_tokens=2000):
+def _evaluator(retrieval, judge, max_context_tokens=2000, k=2):
     return EndToEndEvaluator(
         prompt_builder=_PromptBuilder(max_context_tokens),
         generator=_Generator(),
         judge=judge,
-        retrieve=retrieve,
-        k=3,
+        recipes_by_id={rid: _recipe(rid) for rid in (1, 2, 3, 7, 99)},
+        retrieval=retrieval,
+        k=k,
         judge_calls=2,
     )
 
 
-def _retrieve(*recipe_lists):
-    """A retrieve callable serving the given recipe lists in rank order."""
-    queue = list(recipe_lists)
-    return lambda query, k: queue.pop(0)
+def test_context_is_the_saved_ranked_window_not_the_ground_truth():
+    judge = _StubJudge([_all_yes(), _all_yes()])
+    row = _evaluator({"q1": [3, 7]}, judge).evaluate([_row()])["per_row"][0]
 
-
-def _both_core_verdicts():
-    return [
-        CoreVerdict(constraint_satisfaction=2, query_relevance=2, faithfulness=2),
-        CoreVerdict(constraint_satisfaction=2, query_relevance=2, faithfulness=2),
-    ]
-
-
-# ---------------------------------------------------------------------------
-# retrieval diagnostics
-
-
-def test_evaluator_records_both_golden_ids_retrieved():
-    judge = _StubJudge(core=_both_core_verdicts())
-    row = _evaluator(
-        _retrieve([_recipe(1), _recipe(101)]), judge
-    ).evaluate([_row(1)])["per_row"][0]
-
-    assert row["retrieved_recipe_ids"] == [1, 101]
-    assert row["golden_recall"] == 1.0
-    assert row["retrieval_success"] is True
-
-
-def test_evaluator_records_partial_retrieval():
-    judge = _StubJudge(core=_both_core_verdicts())
-    row = _evaluator(
-        _retrieve([_recipe(1), _recipe(999)]), judge
-    ).evaluate([_row(1)])["per_row"][0]
-
-    assert row["retrieved_recipe_ids"] == [1, 999]
-    assert row["golden_recall"] == 0.5
-    assert row["retrieval_success"] is False
-
-
-def test_evaluator_scores_when_no_golden_id_retrieved():
-    judge = _StubJudge(core=_both_core_verdicts())
-    result = _evaluator(
-        _retrieve([_recipe(200), _recipe(300)]), judge
-    ).evaluate([_row(1)])
-    row = result["per_row"][0]
-
-    assert row["golden_recall"] == 0.0
-    assert row["retrieval_success"] is False
-    # The answer is still judged on the served context, which is not the query's
-    # ground truth.
-    assert row["scores"]["constraint_satisfaction"] == 2.0
-    assert result["slice"]["retrieval.golden_recall"] == 0.0
-
-
-def test_evaluator_preserves_retrieval_rank_order():
-    judge = _StubJudge(core=_both_core_verdicts())
-    row = _evaluator(
-        _retrieve([_recipe(3), _recipe(1)]), judge
-    ).evaluate([_row(1)])["per_row"][0]
-
-    assert row["retrieved_recipe_ids"] == [3, 1]
-    assert row["golden_recall"] == 0.5
-
-
-def test_judge_context_is_the_retrieved_recipes_not_the_golden_pair():
-    judge = _StubJudge(core=_both_core_verdicts())
-    # The golden pair is [1, 101], but retrieval serves 3 and 7.
-    _evaluator(
-        _retrieve([_recipe(3), _recipe(7)]), judge
-    ).evaluate([_row(1)])
-
-    context = judge.core_calls[0][1]
+    assert row["retrieved_recipe_ids"] == [3, 7]
+    assert row["recipe_ids"] == [1, 2, 3]
+    context = judge.calls[0][1]
     assert "Recipe Name: Recipe 3" in context
     assert "Recipe Name: Recipe 7" in context
     assert "Recipe Name: Recipe 1" not in context
 
 
-# ---------------------------------------------------------------------------
-# judged-dimension aggregation
+def test_retrieval_hit_when_any_ground_truth_id_is_in_the_window():
+    judge = _StubJudge([_all_yes(), _all_yes()])
+    row = _evaluator({"q1": [3, 7]}, judge).evaluate([_row()])["per_row"][0]
+
+    assert row["retrieval_hit"] is True
 
 
-def test_evaluator_aggregates_judged_dimensions_and_retrieval():
+def test_retrieval_miss_when_no_ground_truth_id_is_in_the_window():
+    judge = _StubJudge([_all_yes(), _all_yes()])
+    row = _evaluator({"q1": [7, 99]}, judge).evaluate([_row()])["per_row"][0]
+
+    assert row["retrieval_hit"] is False
+
+
+def test_request_and_context_pass_follow_the_items():
     judge = _StubJudge(
-        core=[
-            CoreVerdict(constraint_satisfaction=2, query_relevance=2, faithfulness=2),
-            CoreVerdict(constraint_satisfaction=2, query_relevance=1, faithfulness=2),
-            CoreVerdict(constraint_satisfaction=1, query_relevance=1, faithfulness=1),
-            CoreVerdict(constraint_satisfaction=1, query_relevance=1, faithfulness=1),
-        ],
-        expectedness=[
-            ExpectednessVerdict(expectedness=2),
-            ExpectednessVerdict(expectedness=2),
-            ExpectednessVerdict(expectedness=0),
-            ExpectednessVerdict(expectedness=2),
-        ],
+        [
+            _verdict(G1="YES", G2="NO", G3="YES", G4="YES"),
+            _verdict(G1="YES", G2="NO", G3="YES", G4="YES"),
+        ]
     )
-    retrieve = _retrieve(
-        [_recipe(1), _recipe(101)],
-        [_recipe(2), _recipe(102)],
+    row = _evaluator({"q1": [3, 7]}, judge).evaluate([_row()])["per_row"][0]
+
+    assert row["rubric"]["G2"]["pass"] is False
+    assert row["request_pass"] is False
+    assert row["context_pass"] is True
+
+
+def test_split_verdict_fails_the_item_and_records_disagreement():
+    judge = _StubJudge(
+        [
+            _verdict(G1="YES", G2="YES", G3="YES", G4="YES"),
+            _verdict(G1="NO", G2="YES", G3="YES", G4="YES"),
+        ]
     )
-    result = _evaluator(retrieve, judge).evaluate(
-        [_row(1, "recipe_variation"), _row(2, "recipe_combination")]
+    row = _evaluator({"q1": [3, 7]}, judge).evaluate([_row()])["per_row"][0]
+
+    assert row["rubric"]["G1"]["pass"] is False
+    assert row["rubric"]["G1"]["disagreement"] is True
+    assert row["request_pass"] is False
+
+
+def test_hit_split_includes_both_buckets_and_counts_sum():
+    judge = _StubJudge(
+        [
+            _all_yes(), _all_yes(),
+            _all_yes(), _all_yes(),
+        ]
     )
+    rows = [_row("q1"), _row("q2")]
+    result = _evaluator({"q1": [3, 7], "q2": [7, 99]}, judge).evaluate(rows)
 
-    slice_scores = result["slice"]
-    assert slice_scores["mean.constraint_satisfaction"] == pytest.approx(1.5)
-    assert slice_scores["mean.query_relevance"] == pytest.approx(1.25)
-    assert slice_scores["mean.expectedness"] == pytest.approx(1.5)
-    assert slice_scores["disagreement.query_relevance"] == pytest.approx(0.5)
-    assert slice_scores["disagreement.expectedness"] == pytest.approx(0.5)
-    assert slice_scores["structure_pass_rate"] == pytest.approx(1.0)
-    assert slice_scores["retrieval.golden_recall"] == pytest.approx(1.0)
-    assert slice_scores["retrieval.both_ground_truth_rate"] == pytest.approx(1.0)
-
-    variation = result["query_type"]["recipe_variation"]
-    assert variation["mean.constraint_satisfaction"] == pytest.approx(2.0)
-    assert variation["disagreement.query_relevance"] == pytest.approx(1.0)
-
-    combination = result["query_type"]["recipe_combination"]
-    assert combination["mean.constraint_satisfaction"] == pytest.approx(1.0)
-    assert combination["disagreement.query_relevance"] == pytest.approx(0.0)
-
-    row1 = result["per_row"][0]
-    assert row1["scores"]["query_relevance"] == pytest.approx(1.5)
-    assert row1["context_truncated"] is False
+    assert result["slice"]["rows"] == 2
+    assert result["slice"]["retrieval_hit_rate"] == pytest.approx(0.5)
+    assert result["retrieval_hit"]["hit"]["rows"] == 1
+    assert result["retrieval_hit"]["miss"]["rows"] == 1
+    assert result["retrieval_hit"]["hit"]["request_pass_rate"] == pytest.approx(1.0)
 
 
-def test_evaluator_flags_context_truncation():
-    judge = _StubJudge(core=_both_core_verdicts())
-    # A budget of eight tokens holds the first recipe's render but drops the
-    # second, exactly as the prompt builder would.
+def test_pass_rates_and_item_rates_are_aggregated():
+    judge = _StubJudge(
+        [
+            _verdict(G1="YES", G2="YES", G3="YES", G4="NO"),
+            _verdict(G1="YES", G2="YES", G3="YES", G4="NO"),
+        ]
+    )
+    result = _evaluator({"q1": [3, 7]}, judge).evaluate([_row()])
+
+    assert result["slice"]["rubric.G4.pass_rate"] == 0.0
+    assert result["slice"]["rubric.G3.pass_rate"] == 1.0
+    assert result["slice"]["request_pass_rate"] == pytest.approx(1.0)
+    assert result["slice"]["context_pass_rate"] == 0.0
+
+
+def test_context_truncation_uses_the_same_budget_as_the_prompt():
+    judge = _StubJudge([_all_yes(), _all_yes()])
     row = _evaluator(
-        _retrieve([_recipe(1), _recipe(101)]),
-        judge,
-        max_context_tokens=8,
-    ).evaluate([_row(1)])["per_row"][0]
+        {"q1": [3, 7]}, judge, max_context_tokens=8
+    ).evaluate([_row()])["per_row"][0]
 
     assert row["context_truncated"] is True
-    assert row["scores"]["constraint_satisfaction"] == 2.0
 
 
-def test_evaluator_scores_no_expectedness_without_reference_answer():
-    judge = _StubJudge(core=_both_core_verdicts())
-    row = _evaluator(
-        _retrieve([_recipe(1), _recipe(101)]), judge
-    ).evaluate([_row(1, with_answer=False)])["per_row"][0]
+def test_retrieved_id_missing_from_the_corpus_is_recorded_and_skipped():
+    judge = _StubJudge([_all_yes(), _all_yes()])
+    row = _evaluator({"q1": [3, 1234]}, judge).evaluate([_row()])["per_row"][0]
 
-    assert row["scores"]["expectedness"] is None
-    assert row["disagreement"]["expectedness"] is None
-    assert judge.expectedness_calls == []
-    # The three core dimensions are still judged.
-    assert row["scores"]["faithfulness"] == 2.0
+    assert row["missing_recipe_ids"] == [1234]
+    assert row["retrieved_recipe_ids"] == [3, 1234]
+    assert "Recipe Name: Recipe 3" in judge.calls[0][1]
 
 
-def test_slice_has_no_dimension_means_when_all_judge_calls_fail():
-    judge = _StubJudge(core=[None, None], expectedness=[None, None])
-    result = _evaluator(
-        _retrieve([_recipe(1), _recipe(101)]), judge
-    ).evaluate([_row(1)])
-
-    assert "mean.constraint_satisfaction" not in result["slice"]
-    assert "mean.expectedness" not in result["slice"]
-    # Retrieval diagnostics do not depend on the judge.
-    assert result["slice"]["retrieval.golden_recall"] == pytest.approx(1.0)
-
-
-def test_judged_dimensions_complete():
-    assert set(JUDGED_DIMENSIONS) == {
-        "constraint_satisfaction",
-        "query_relevance",
-        "faithfulness",
-        "expectedness",
-    }
+def test_missing_retrieval_key_raises():
+    judge = _StubJudge([])
+    with pytest.raises(ValueError, match="no ranked ids"):
+        _evaluator({}, judge).evaluate([_row()])

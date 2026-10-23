@@ -95,13 +95,14 @@ answers_drafter:
 
     Respond with a single JSON object on one line - no markdown fences, no commentary: {"answer": "<the drafted answer>"}
 
-# LLM-as-judge for the generation eval harness (scripts/evaluate_generation.py).
-# Two personas so the reference answer reaches the judge only when it is being
-# scored: the core judge sees the query, the reference recipes, and the
-# generated recipe; the expectedness judge additionally sees the reference
-# answer. Each persona is called twice per row at a low temperature so the
-# disagreement rate measures real judge noise. The user-message templates and
-# the sampling options stay in code.
+# LLM-as-judge for the generation eval harness. Three personas so the
+# reference answer reaches the judge only when it is being scored: the core
+# judge sees the query, the reference recipes, and the generated recipe; the
+# expectedness judge additionally sees the reference answer; the rubric judge
+# answers fixed binary items and needs no reference answer. Each persona is
+# called twice per row at a low temperature so the disagreement rate measures
+# real judge noise. The user-message templates and the sampling options stay
+# in code.
 judge:
   core: |-
     You are a judge for a recipe generation system. You are given a user request, reference recipes, and a newly generated recipe. Score the generated recipe on three dimensions. Score each dimension independently, and judge content only; ignore formatting, length, and style.
@@ -131,3 +132,14 @@ judge:
        0 = misses the point entirely
 
     Respond with a single JSON object on one line - no markdown fences, no commentary, no text outside the JSON. An integer value 0, 1, or 2, and a one-sentence reason: {"expectedness": 0, "reason": "<one sentence>"}
+  rubric: |-
+    You are checking one generated recipe against the request and the recipes the generator was given. Answer each question with YES or NO. Judge content only: ignore formatting, length and style. For each question, give one sentence of reason, then the verdict.
+
+    The source recipes are the ones the generator saw, labelled RECIPE 1 and RECIPE 2. A new dish is expected; inventing is not a failure unless it contradicts the sources.
+
+    G1. Does the answer deliver the kind of dish the request asks for: the requested form, cooking method, meal role or texture?
+    G2. Does the answer meet every explicit requirement in the request, including ingredients to use or leave out, the vessel, the technique and the serving form?
+    G3. Does the answer use a defining component from each source recipe it was given, rather than only one?
+    G4. Are the techniques, ingredient combinations and proportions plausible against the source recipes, whether or not the dish is new?
+
+    Respond with a single JSON object on one line - no markdown fences, no commentary, no text outside the JSON. One verdict per item, answer YES or NO, and one sentence of reason: {"verdicts": [{"id": "G1", "reason": "<one sentence>", "answer": "YES"}]}

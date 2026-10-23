@@ -91,11 +91,11 @@ def _slice_prefixes() -> set[str]:
     """The metric prefixes the e2e run logs for the slice aggregate.
 
     The end-to-end script logs the slice aggregate bare
-    (mean.constraint_satisfaction) and every per-query-type aggregate under a
-    query-type prefix (recipe_variation.mean.constraint_satisfaction). Any
+    (rubric.G1.pass_rate) and every per-query-type aggregate under a
+    query-type prefix (lexical.rubric.G1.pass_rate). Any
     other first segment of a dotted metric is a query type present in the run.
     """
-    return {"mean", "disagreement", "flag", "retrieval"}
+    return {"mean", "disagreement", "flag", "retrieval", "rubric"}
 
 
 def query_type_names(metrics: dict[str, float]) -> list[str]:

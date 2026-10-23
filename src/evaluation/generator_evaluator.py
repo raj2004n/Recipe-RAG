@@ -3,6 +3,7 @@ import random
 import re
 import time
 from collections.abc import Sequence
+from typing import Literal
 
 from ollama import chat
 from pydantic import BaseModel, Field, ValidationError
@@ -54,6 +55,20 @@ class ExpectednessVerdict(BaseModel):
 
     expectedness: int = Field(ge=0, le=2)
     reason: str = ""
+
+
+class RubricItemVerdict(BaseModel):
+    """One binary rubric item's verdict."""
+
+    id: str
+    reason: str = ""
+    answer: Literal["YES", "NO"]
+
+
+class RubricVerdict(BaseModel):
+    """The rubric judge persona's JSON response."""
+
+    verdicts: list[RubricItemVerdict]
 
 
 def _normalize(text: str) -> str:
@@ -288,6 +303,14 @@ class JudgeClient:
             ExpectednessVerdict,
         )
 
+    def score_rubric(self, query: str, context: str, response: str):
+        """Score the fixed binary rubric items; no reference answer shown."""
+        return self._call(
+            "rubric",
+            _rubric_user_message(query, context, response),
+            RubricVerdict,
+        )
+
 
 def _core_user_message(query: str, context: str, response: str) -> str:
     return (
@@ -307,6 +330,15 @@ def _expectedness_user_message(
         + "\n\nGenerated recipe:\n" + response
         + "\n\nScore whether the generated recipe captures the point of the "
           "reference answer. JSON only."
+    )
+
+
+def _rubric_user_message(query: str, context: str, response: str) -> str:
+    return (
+        "User request:\n" + query
+        + "\n\nSource recipes:\n" + context
+        + "\n\nGenerated recipe:\n" + response
+        + "\n\nCheck every rubric item. JSON only."
     )
 
 

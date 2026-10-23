@@ -41,6 +41,7 @@ class RetrievalEvaluator:
 
             per_row.append(
                 {
+                    "query_id": row.get("query_id"),
                     "query": query,
                     "query_type": row.get("query_type"),
                     "recipe_ids": ground_truth,

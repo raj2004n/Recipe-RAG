@@ -6,7 +6,7 @@ import yaml
 
 from ..core.config import DATA_PATHS
 
-_JUDGE_PERSONAS = ("core", "expectedness")
+_JUDGE_PERSONAS = ("core", "expectedness", "rubric")
 
 
 @lru_cache(maxsize=1)

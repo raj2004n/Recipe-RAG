@@ -68,9 +68,14 @@ class Generator:
             add_generation_prompt=True
         )
         
+        tokenizer_kwargs = {"return_tensors": self.return_tensors}
+        if self.truncation:
+            tokenizer_kwargs["truncation"] = True
+            tokenizer_kwargs["max_length"] = self.max_input_tokens
+
         model_inputs = self.tokenizer(
             [text],
-            return_tensors="pt"
+            **tokenizer_kwargs,
         ).to(self.model.device)
 
         with torch.inference_mode():

@@ -2,6 +2,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 
 import src.evaluation.generator_evaluator as gen_eval
 from src.evaluation.generator_evaluator import (
@@ -9,6 +10,7 @@ from src.evaluation.generator_evaluator import (
     ExpectednessVerdict,
     GeneratorEvaluator,
     JudgeClient,
+    RubricVerdict,
     structural_checks,
 )
 from src.evaluation.judge_prompts import judge_messages, judge_prompt_hash
@@ -120,9 +122,9 @@ def test_adapted_answer_reusing_reference_lines_not_flagged():
 # judge prompts
 
 
-def test_judge_messages_have_both_personas():
+def test_judge_messages_have_all_personas():
     messages = judge_messages()
-    assert set(messages) == {"core", "expectedness"}
+    assert set(messages) == {"core", "expectedness", "rubric"}
     assert all(message.strip() for message in messages.values())
 
 
@@ -211,6 +213,29 @@ def test_judge_client_expectedness_parse(monkeypatch):
     verdict = JudgeClient(model_id="m").score_expectedness("q", "golden", "r")
     assert isinstance(verdict, ExpectednessVerdict)
     assert verdict.expectedness == 1
+
+
+def test_judge_client_rubric_parse(monkeypatch):
+    monkeypatch.setattr(gen_eval.time, "sleep", lambda *_: None)
+    payload = json.dumps(
+        {
+            "verdicts": [
+                {"id": "G1", "reason": "ok", "answer": "YES"},
+                {"id": "G2", "reason": "missed", "answer": "NO"},
+            ]
+        }
+    )
+    monkeypatch.setattr(gen_eval, "chat", _fake_chat(payload, []))
+    verdict = JudgeClient(model_id="m").score_rubric("q", "context", "r")
+    assert isinstance(verdict, RubricVerdict)
+    assert verdict.verdicts[1].answer == "NO"
+
+
+def test_rubric_verdict_rejects_a_non_binary_answer():
+    with pytest.raises(ValidationError):
+        RubricVerdict.model_validate(
+            {"verdicts": [{"id": "G1", "reason": "maybe", "answer": "MAYBE"}]}
+        )
 
 
 def test_judge_client_rejects_out_of_range_scores(monkeypatch):
