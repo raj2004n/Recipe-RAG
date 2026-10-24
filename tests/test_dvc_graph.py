@@ -10,9 +10,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DVC_FILE = REPO_ROOT / "dvc.yaml"
 
 # The stages the graph is allowed to hold, in the order they run: the build
-# pipeline from the crawl to the seal, and nothing else.
+# pipeline from preprocessing to the seal, and nothing else.
 _BUILD_PIPELINE = (
-    "collect",
     "preprocess",
     "set_strategy",
     "chunk",
@@ -58,7 +57,7 @@ def _stages() -> dict:
 
 
 def test_the_graph_is_exactly_the_build_pipeline():
-    """The stage set is the seven stages of the build, and nothing else.
+    """The stage set is the six stages of the build, and nothing else.
 
     A stage for a pair, distillation, training or eval pass would put off-graph
     work inside the graph DVC skips and reproduces, which is the boundary this
