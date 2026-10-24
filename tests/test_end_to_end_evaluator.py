@@ -1,6 +1,6 @@
 import pytest
 
-from src.evaluation.end_to_end_evaluator import EndToEndEvaluator
+from src.evaluation.end_to_end_evaluator import EndToEndEvaluator, tag_vector
 from src.evaluation.generator_evaluator import RubricItemVerdict, RubricVerdict
 
 
@@ -90,13 +90,32 @@ def _row(query_id="q1", query_type="semantic", recipe_ids=(1, 2, 3)):
     }
 
 
-def _evaluator(retrieval, judge, max_context_tokens=2000, k=2):
+def _tags():
+    return {rid: (f"tag-{rid}",) for rid in (1, 2, 3, 7, 99)}
+
+
+def _evaluator(
+    retrieval,
+    judge,
+    retrieval_arms=None,
+    recipe_tags=None,
+    max_context_tokens=2000,
+    k=2,
+):
+    arms = (
+        {"dense": retrieval, "sparse": retrieval}
+        if retrieval_arms is None
+        else retrieval_arms
+    )
+    tags = _tags() if recipe_tags is None else recipe_tags
     return EndToEndEvaluator(
         prompt_builder=_PromptBuilder(max_context_tokens),
         generator=_Generator(),
         judge=judge,
         recipes_by_id={rid: _recipe(rid) for rid in (1, 2, 3, 7, 99)},
         retrieval=retrieval,
+        retrieval_arms=arms,
+        recipe_tags=tags,
         k=k,
         judge_calls=2,
     )
@@ -114,18 +133,18 @@ def test_context_is_the_saved_ranked_window_not_the_ground_truth():
     assert "Recipe Name: Recipe 1" not in context
 
 
-def test_retrieval_hit_when_any_ground_truth_id_is_in_the_window():
+def test_retriever_hit_uses_the_full_list_not_the_served_window():
     judge = _StubJudge([_all_yes(), _all_yes()])
-    row = _evaluator({"q1": [3, 7]}, judge).evaluate([_row()])["per_row"][0]
+    row = _evaluator(
+        {"q1": [7, 99]},
+        judge,
+        retrieval_arms={
+            "dense": {"q1": [7, 99, 3]},
+            "sparse": {"q1": [7, 99]},
+        },
+    ).evaluate([_row()])["per_row"][0]
 
-    assert row["retrieval_hit"] is True
-
-
-def test_retrieval_miss_when_no_ground_truth_id_is_in_the_window():
-    judge = _StubJudge([_all_yes(), _all_yes()])
-    row = _evaluator({"q1": [7, 99]}, judge).evaluate([_row()])["per_row"][0]
-
-    assert row["retrieval_hit"] is False
+    assert row["retriever_hits"] == {"dense": True, "sparse": False}
 
 
 def test_request_and_context_pass_follow_the_items():
@@ -156,21 +175,78 @@ def test_split_verdict_fails_the_item_and_records_disagreement():
     assert row["request_pass"] is False
 
 
-def test_hit_split_includes_both_buckets_and_counts_sum():
-    judge = _StubJudge(
-        [
-            _all_yes(), _all_yes(),
-            _all_yes(), _all_yes(),
-        ]
-    )
+def test_retriever_hit_rates_are_aggregated_per_arm():
+    judge = _StubJudge([_all_yes() for _ in range(4)])
     rows = [_row("q1"), _row("q2")]
-    result = _evaluator({"q1": [3, 7], "q2": [7, 99]}, judge).evaluate(rows)
+    result = _evaluator(
+        {"q1": [7, 99], "q2": [7, 99]},
+        judge,
+        retrieval_arms={
+            "dense": {"q1": [3], "q2": [1]},
+            "sparse": {"q1": [7], "q2": [3]},
+        },
+    ).evaluate(rows)
 
-    assert result["slice"]["rows"] == 2
-    assert result["slice"]["retrieval_hit_rate"] == pytest.approx(0.5)
-    assert result["retrieval_hit"]["hit"]["rows"] == 1
-    assert result["retrieval_hit"]["miss"]["rows"] == 1
-    assert result["retrieval_hit"]["hit"]["request_pass_rate"] == pytest.approx(1.0)
+    assert result["slice"]["retrieval.dense.rows"] == 2
+    assert result["slice"]["retrieval.dense.hits"] == 2
+    assert result["slice"]["retrieval.dense.hit_rate"] == pytest.approx(1.0)
+    assert result["slice"]["retrieval.sparse.hits"] == 1
+    assert result["slice"]["retrieval.sparse.hit_rate"] == pytest.approx(0.5)
+    assert "retrieval_hit_rate" not in result["slice"]
+    assert "retrieval_hit" not in result
+
+
+def test_tag_match_credits_a_served_recipe_with_matching_tags():
+    tags = {1: ("a",), 2: ("b",), 3: ("c",), 7: ("c",), 99: ("z",)}
+    judge = _StubJudge([_all_yes() for _ in range(4)])
+    result = _evaluator(
+        {"q1": [7, 99], "q2": [3, 7]},
+        judge,
+        retrieval_arms={"dense": {"q1": [], "q2": []}},
+        recipe_tags=tags,
+    ).evaluate([_row("q1"), _row("q2")])
+
+    per_row = {row["query_id"]: row for row in result["per_row"]}
+    assert per_row["q1"]["tag_matched"] == 1
+    assert per_row["q2"]["tag_matched"] == 2
+    assert result["slice"]["retrieval.rerank.served"] == 4
+    assert result["slice"]["retrieval.rerank.tag_matched"] == 3
+    assert result["slice"]["retrieval.rerank.mean_tag_matched_per_query"] == pytest.approx(1.5)
+    assert result["slice"]["retrieval.rerank.queries_0"] == 0
+    assert result["slice"]["retrieval.rerank.queries_1"] == 1
+    assert result["slice"]["retrieval.rerank.queries_2"] == 1
+
+
+def test_tag_vector_sorts_list_fields_and_keeps_field_order():
+    record = {
+        "course": "main",
+        "format": "bake",
+        "main_ingredient": "beef",
+        "methods": ["fry", "bake"],
+        "served_temperature": "hot",
+        "occasions": ["party", "weeknight"],
+        "dietary": [],
+    }
+
+    assert tag_vector(record) == (
+        "main",
+        "bake",
+        "beef",
+        ("bake", "fry"),
+        "hot",
+        ("party", "weeknight"),
+        (),
+    )
+
+
+def test_missing_tag_vector_raises():
+    judge = _StubJudge([_all_yes(), _all_yes()])
+    with pytest.raises(ValueError, match="has no tag vector"):
+        _evaluator(
+            {"q1": [3]},
+            judge,
+            recipe_tags={3: ("c",)},
+        ).evaluate([_row()])
 
 
 def test_pass_rates_and_item_rates_are_aggregated():
@@ -208,5 +284,15 @@ def test_retrieved_id_missing_from_the_corpus_is_recorded_and_skipped():
 
 def test_missing_retrieval_key_raises():
     judge = _StubJudge([])
-    with pytest.raises(ValueError, match="no ranked ids"):
+    with pytest.raises(ValueError, match="no served ids"):
         _evaluator({}, judge).evaluate([_row()])
+
+
+def test_missing_retriever_arm_key_raises():
+    judge = _StubJudge([])
+    with pytest.raises(ValueError, match="no sparse ids"):
+        _evaluator(
+            {"q1": [3]},
+            judge,
+            retrieval_arms={"dense": {"q1": [3]}, "sparse": {}},
+        ).evaluate([_row()])

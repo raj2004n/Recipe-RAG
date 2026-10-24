@@ -75,19 +75,21 @@ deployed container therefore publishes on loopback only.
 
 ```bash
 pytest -q
-python -m scripts.evaluate_retrieval --snapshot latest_build --out retrieval.json
+python -m scripts.evaluate_retrieval --snapshot latest_build --arms \
+  --queries data/eval/retrieval_queries_20261023.jsonl --out retrieval.json
 python -m scripts.evaluate_generation --snapshot latest_build
 python -m scripts.evaluate_end_to_end --snapshot latest_build --retrieval retrieval.json
 ```
 
 The eval scripts log to the same local store; `--no-mlflow` prints results instead and
-`--limit N` caps the rows for a smoke run. `evaluate_retrieval` scores two slices, the golden set
-and the tag-built retrieval set, and `--out` writes each row's ranked recipe ids at the snapshot's
-serving k. The end-to-end run requires that file, reads the saved top-k as the generator's context,
-and refuses an artifact whose snapshot or k does not match, so both stages score the same
-retrieval. The generation eval is the separate golden-context check: it builds each row's context
-from its ground-truth recipe ids through the real prompt path, so it never exercises retrieval.
-The end-to-end run is the one the promotion gate reads.
+`--limit N` caps the rows for a smoke run. `evaluate_retrieval --arms --queries` scores the hybrid
+arms on the tag-built retrieval set, and `--out` writes each row's full ranking per arm plus the
+served top two. The end-to-end run requires that file, uses the served top two as the generator's
+context, scores the dense and sparse arms over their full lists, and scores the served top two by
+tag vector. It refuses an artifact whose snapshot or k does not match, so both stages score the
+same retrieval. The generation eval is the separate golden-context check: it builds each row's
+context from its ground-truth recipe ids through the real prompt path, so it never exercises
+retrieval. The end-to-end run is the one the promotion gate reads.
 
 ### Ship it
 

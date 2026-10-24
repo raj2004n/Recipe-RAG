@@ -16,15 +16,38 @@ from .scoring import (
 
 logger = logging.getLogger(__name__)
 
+# The fields whose values make up a recipe's tag vector, in vector order.
+TAG_FIELDS = (
+    "course",
+    "format",
+    "main_ingredient",
+    "methods",
+    "served_temperature",
+    "occasions",
+    "dietary",
+)
+
+
+def tag_vector(record: dict) -> tuple:
+    """A recipe's seven tag values in a fixed order, list fields sorted."""
+    return tuple(
+        tuple(sorted(record[field])) if isinstance(record[field], list) else record[field]
+        for field in TAG_FIELDS
+    )
+
 
 class EndToEndEvaluator:
     """Scores generation on the ranked context saved by the retrieval stage.
 
-    retrieval maps a row's query_id to its ranked recipe ids. The evaluator
-    takes the first k of that list, resolves those ids against the corpus, and
-    gives the generator the same prompt and the judge the same context the
-    service would. The judge answers the fixed binary rubric twice per row; a
-    row is a retrieval hit when any ground-truth recipe is in the k window.
+    retrieval maps a row's query_id to the served recipe ids, and
+    retrieval_arms maps each retriever arm to its full ranked recipe list per
+    row. An arm is a hit when any ground-truth recipe is anywhere in its list.
+    The served recipes are also scored by tag vector: a served recipe is
+    tag-matched when its vector equals that of a ground-truth recipe, and the
+    count in the served window is reported without being a pass condition.
+    The evaluator resolves the served ids against the corpus and gives the
+    generator the same prompt and the judge the same context the service
+    would. The judge answers the fixed binary rubric twice per row.
     """
 
     def __init__(
@@ -34,6 +57,8 @@ class EndToEndEvaluator:
         judge,
         recipes_by_id: dict[int, dict],
         retrieval: dict[str, Sequence[int]],
+        retrieval_arms: dict[str, dict[str, Sequence[int]]],
+        recipe_tags: dict[int, tuple],
         k: int = 3,
         judge_calls: int = 2,
     ):
@@ -42,20 +67,32 @@ class EndToEndEvaluator:
         self.judge = judge
         self.recipes_by_id = recipes_by_id
         self.retrieval = retrieval
+        self.retrieval_arms = retrieval_arms
+        self.recipe_tags = recipe_tags
         self.k = k
         self.judge_calls = judge_calls
 
     def evaluate(self, rows: Sequence[dict]) -> dict:
-        """Score every row and aggregate over the slice, query type and hit split."""
+        """Score every row and aggregate over the slice and query type."""
         missing = [
             self._row_key(row) for row in rows
             if self._row_key(row) not in self.retrieval
         ]
         if missing:
             raise ValueError(
-                "retrieval artifact has no ranked ids for "
+                "retrieval artifact has no served ids for "
                 f"{len(missing)} rows, first: {missing[0]!r}"
             )
+        for arm, rankings in self.retrieval_arms.items():
+            missing_arm = [
+                self._row_key(row) for row in rows
+                if self._row_key(row) not in rankings
+            ]
+            if missing_arm:
+                raise ValueError(
+                    f"retrieval artifact has no {arm} ids for "
+                    f"{len(missing_arm)} rows, first: {missing_arm[0]!r}"
+                )
 
         per_row = [self._evaluate_row(row) for row in rows]
         query_types = sorted({row.get("query_type") for row in per_row})
@@ -67,14 +104,6 @@ class EndToEndEvaluator:
                     [r for r in per_row if r["query_type"] == query_type]
                 )
                 for query_type in query_types
-            },
-            "retrieval_hit": {
-                "hit": self._aggregate(
-                    [r for r in per_row if r["retrieval_hit"]]
-                ),
-                "miss": self._aggregate(
-                    [r for r in per_row if not r["retrieval_hit"]]
-                ),
             },
         }
 
@@ -91,9 +120,19 @@ class EndToEndEvaluator:
             self.prompt_builder.max_context_tokens,
         )
 
+    def _tag_vector(self, recipe_id: int) -> tuple:
+        """The tag vector for a recipe, refusing an id the tags lack."""
+        try:
+            return self.recipe_tags[recipe_id]
+        except KeyError:
+            raise ValueError(
+                f"recipe {recipe_id} has no tag vector in the tags file"
+            ) from None
+
     def _evaluate_row(self, row: dict) -> dict:
+        key = self._row_key(row)
         query = row["query"]
-        ranked_ids = list(self.retrieval[self._row_key(row)])[: self.k]
+        ranked_ids = list(self.retrieval[key])[: self.k]
 
         recipes = [
             self.recipes_by_id[rid]
@@ -127,7 +166,19 @@ class EndToEndEvaluator:
         items = rubric_judgment(verdicts)
 
         ground_truth = set(row["recipe_ids"])
-        retrieval_hit = bool(ground_truth & set(ranked_ids))
+        ground_truth_vectors = {
+            self._tag_vector(recipe_id) for recipe_id in ground_truth
+        }
+        tag_matched = sum(
+            1
+            for recipe_id in ranked_ids
+            if recipe_id in self.recipes_by_id
+            and self._tag_vector(recipe_id) in ground_truth_vectors
+        )
+        retriever_hits = {
+            arm: bool(ground_truth & set(rankings[key]))
+            for arm, rankings in self.retrieval_arms.items()
+        }
 
         return {
             "query_id": row.get("query_id"),
@@ -136,7 +187,9 @@ class EndToEndEvaluator:
             "recipe_ids": list(row["recipe_ids"]),
             "retrieved_recipe_ids": ranked_ids,
             "missing_recipe_ids": missing,
-            "retrieval_hit": retrieval_hit,
+            "retriever_hits": retriever_hits,
+            "served": len(ranked_ids),
+            "tag_matched": tag_matched,
             "context_truncated": len(included) < len(texts),
             "generated": response,
             "structural": flags,
@@ -150,14 +203,32 @@ class EndToEndEvaluator:
 
     @classmethod
     def _aggregate(cls, rows: Sequence[dict]) -> dict:
-        """Item pass rates, the two summary passes, and the hit rate."""
+        """Retriever hit rates, tag counts, item pass rates and summary passes."""
         result: dict[str, float | int] = {"rows": len(rows)}
         if not rows:
             return result
 
-        result["retrieval_hit_rate"] = mean(
-            [1.0 if row["retrieval_hit"] else 0.0 for row in rows]
+        for arm in sorted(rows[0]["retriever_hits"]):
+            hits = [
+                1.0 if row["retriever_hits"][arm] else 0.0 for row in rows
+            ]
+            result[f"retrieval.{arm}.rows"] = len(rows)
+            result[f"retrieval.{arm}.hits"] = int(sum(hits))
+            result[f"retrieval.{arm}.hit_rate"] = mean(hits)
+
+        result["retrieval.rerank.served"] = sum(
+            row["served"] for row in rows
         )
+        result["retrieval.rerank.tag_matched"] = sum(
+            row["tag_matched"] for row in rows
+        )
+        result["retrieval.rerank.mean_tag_matched_per_query"] = mean(
+            [float(row["tag_matched"]) for row in rows]
+        )
+        for count in (0, 1, 2):
+            result[f"retrieval.rerank.queries_{count}"] = sum(
+                1 for row in rows if row["tag_matched"] == count
+            )
 
         for item_id in RUBRIC_ITEM_IDS:
             passes = [

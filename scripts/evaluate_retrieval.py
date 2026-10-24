@@ -134,7 +134,7 @@ def _write_per_row(
     strategy: str,
     serving_k: int,
 ) -> None:
-    """Write each slice's per-row ranked ids at the serving k."""
+    """Write each slice's full per-row ranked ids and the served top k."""
     payload = {
         "snapshot_name": snapshot_name,
         "strategy": strategy,
@@ -146,7 +146,8 @@ def _write_per_row(
                     "query": row["query"],
                     "query_type": row.get("query_type"),
                     "recipe_ids": row["recipe_ids"],
-                    "retrieved_ids": row["retrieved_ids"][:serving_k],
+                    "retrieved_ids": row["retrieved_ids"],
+                    "served_ids": row["retrieved_ids"][:serving_k],
                 }
                 for row in res["per_row"]
             ]

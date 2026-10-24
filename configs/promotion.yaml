@@ -44,7 +44,7 @@ gate:
       request_pass_rate: 0.0
       context_pass_rate: 0.0
       structure_pass_rate: 0.0
-      retrieval_hit_rate: 0.0
+      retrieval.dense.hit_rate: 0.0
     at_most:
       rubric.G1.disagreement: 1.0
       rubric.G2.disagreement: 1.0
@@ -63,7 +63,7 @@ gate:
       request_pass_rate: 0.0
       context_pass_rate: 0.0
       structure_pass_rate: 0.0
-      retrieval_hit_rate: 0.0
+      retrieval.dense.hit_rate: 0.0
     at_most:
       rubric.G1.disagreement: 1.0
       rubric.G2.disagreement: 1.0

@@ -9,7 +9,7 @@ import mlflow
 
 from src.core.config import DATA_PATHS
 from src.core.logging import configure_logging
-from src.evaluation.end_to_end_evaluator import EndToEndEvaluator
+from src.evaluation.end_to_end_evaluator import EndToEndEvaluator, tag_vector
 from src.runtime.harness import (
     add_common_args,
     begin_mlflow_run,
@@ -41,7 +41,8 @@ def parse_args():
     add_common_args(parser, with_probe=False)
     parser.add_argument(
         "--retrieval", type=str, required=True,
-        help="Ranked-id JSON written by evaluate_retrieval --out.",
+        help="Ranked-id JSON written by evaluate_retrieval --out; a hybrid "
+             "artifact must come from an --arms run.",
     )
     return parser.parse_args()
 
@@ -54,27 +55,73 @@ def _serving_k(snapshot) -> int:
     return snapshot.base_config["retriever"].get("top_k", _DENSE_SERVING_K)
 
 
-def _load_retrieval(path: str, snapshot_name: str) -> tuple[int, dict[str, list[int]]]:
-    """The ranked ids the retrieval stage saved for this snapshot."""
+def _slice_rows(data: dict, name: str, rerun: str) -> list[dict]:
+    """One slice's rows, refusing an artifact that does not carry it."""
+    rows = data.get("slices", {}).get(name)
+    if rows is None:
+        raise SystemExit(
+            f"retrieval artifact has no {name!r} slice; rerun {rerun}"
+        )
+    return rows
+
+
+def _rankings(rows: list[dict], field: str) -> dict[str, list[int]]:
+    """A slice's per-row ranking from the named field."""
+    ranked = {}
+    for row in rows:
+        query_id = row.get("query_id")
+        if query_id is None:
+            raise SystemExit("retrieval artifact row has no query_id")
+        if field not in row:
+            raise SystemExit(
+                f"retrieval artifact row has no {field!r}; rerun "
+                "evaluate_retrieval --out with the current writer"
+            )
+        ranked[query_id] = list(row[field])
+    return ranked
+
+
+def _load_retrieval(
+    path: str, snapshot_name: str, strategy: str
+) -> tuple[int, dict[str, list[int]], dict[str, dict[str, list[int]]]]:
+    """The serving k, the served ids and the full retriever rankings per row."""
     data = json.loads(Path(path).read_text())
     if data.get("snapshot_name") != snapshot_name:
         raise SystemExit(
             f"retrieval artifact is for {data.get('snapshot_name')!r}, "
             f"not {snapshot_name!r}"
         )
-    rows = data.get("slices", {}).get("retrieval")
-    if rows is None:
-        raise SystemExit(
-            "retrieval artifact has no 'retrieval' slice; rerun "
-            "evaluate_retrieval without --queries"
+    if strategy == "hybrid":
+        rerun = "evaluate_retrieval --arms --queries <file> --out <path>"
+        served = _rankings(
+            _slice_rows(data, "fused+rerank", rerun), "served_ids"
         )
-    ranked = {}
-    for row in rows:
-        query_id = row.get("query_id")
-        if query_id is None:
-            raise SystemExit("retrieval artifact row has no query_id")
-        ranked[query_id] = list(row["retrieved_ids"])
-    return int(data["serving_k"]), ranked
+        arms = {
+            arm: _rankings(
+                _slice_rows(data, arm, rerun), "retrieved_ids"
+            )
+            for arm in ("dense", "sparse")
+        }
+    elif strategy == "dense":
+        rows = _slice_rows(
+            data, "retrieval", "evaluate_retrieval --out <path>"
+        )
+        served = _rankings(rows, "served_ids")
+        arms = {"dense": _rankings(rows, "retrieved_ids")}
+    else:
+        raise SystemExit(f"unsupported retrieval strategy {strategy!r}")
+    return int(data["serving_k"]), served, arms
+
+
+def _load_recipe_tags(path: str) -> dict[int, tuple]:
+    """The tag vector for every recipe in the tags file."""
+    tags = {}
+    for line in Path(path).read_text().splitlines():
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        tags[record["recipe_id"]] = tag_vector(record)
+    return tags
 
 
 def _print_results(results: dict) -> None:
@@ -82,9 +129,6 @@ def _print_results(results: dict) -> None:
     print_scores(results["slice"])
     for query_type, scores in results["query_type"].items():
         print(f"  [{query_type}]")
-        print_scores(scores, indent="    ")
-    for bucket, scores in results["retrieval_hit"].items():
-        print(f"  [retrieval {bucket}]")
         print_scores(scores, indent="    ")
 
 
@@ -100,7 +144,10 @@ def main():
 
     recipes_path = resolve_recipes_path(snapshot)
     recipes_by_id = load_recipes_by_id(recipes_path)
-    serving_k, retrieval = _load_retrieval(args.retrieval, folder)
+    recipe_tags = _load_recipe_tags(DATA_PATHS["eval_recipe_tags"])
+    serving_k, retrieval, retrieval_arms = _load_retrieval(
+        args.retrieval, folder, strategy
+    )
     if serving_k != k:
         raise SystemExit(
             f"retrieval artifact saved k={serving_k}, snapshot serves k={k}"
@@ -120,6 +167,8 @@ def main():
         judge=build_judge(judge_cfg),
         recipes_by_id=recipes_by_id,
         retrieval=retrieval,
+        retrieval_arms=retrieval_arms,
+        recipe_tags=recipe_tags,
         k=k,
         judge_calls=judge_cfg["judge_calls"],
     )
@@ -148,6 +197,7 @@ def main():
             "rows": len(rows),
             "eval_file": DATA_PATHS["eval_retrieval_queries"],
             "retrieval_file": args.retrieval,
+            "recipe_tags_file": DATA_PATHS["eval_recipe_tags"],
         }
         if judge_cfg.get("seed") is not None:
             params["judge_seed"] = judge_cfg["seed"]
@@ -160,9 +210,6 @@ def main():
         for query_type, scores in results["query_type"].items():
             for metric, value in scores.items():
                 mlflow.log_metric(f"{query_type}.{metric}", value)
-        for bucket, scores in results["retrieval_hit"].items():
-            for metric, value in scores.items():
-                mlflow.log_metric(f"retrieval.{bucket}.{metric}", value)
 
         mlflow.log_artifact(DATA_PATHS["eval_retrieval_queries"])
         mlflow.log_artifact(args.retrieval)
