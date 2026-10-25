@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from .base_builder import BaseBuilder, _log_dataset_identity
 
 from .encoder import Encoder
@@ -6,7 +8,7 @@ from .tokenizer import Tokenizer
 from .bm25indexer import BM25Indexer
 from ..domain.chunker import chunk_recipes
 
-from ..core.config import BASE_CONFIG_FILE, stage_config
+from ..core.config import BASE_CONFIG_FILE, PATHS_CONFIG_FILE, stage_config
 from ..snapshot.paths import SnapshotPaths
 from ..snapshot.lifecycle import finalise_snapshot
 from ..snapshot.chunk_sets import (
@@ -26,9 +28,13 @@ from ..snapshot.indices import (
 class HybridBuilder(BaseBuilder):
     def chunk(self, paths: SnapshotPaths, recipes_path):
         _log_dataset_identity("chunk", paths, recipes_path)
+        config = stage_config("chunk")
         chunk_sets = chunk_recipes(
             strategy="hybrid",
             recipes_path=recipes_path,
+            descriptions_path=Path(
+                config.get(PATHS_CONFIG_FILE, "data.recipe_descriptions")
+            ),
         )
 
         save_chunk_sets(
@@ -55,6 +61,9 @@ class HybridBuilder(BaseBuilder):
             model_id=config.get(BASE_CONFIG_FILE, "encoder.model_id"),
             batch_size=config.get(BASE_CONFIG_FILE, "encoder.batch_size"),
             normalize_embeddings=config.get(BASE_CONFIG_FILE, "encoder.normalize_embeddings"),
+            document_max_seq_length=config.get(
+                BASE_CONFIG_FILE, "encoder.document_max_seq_length"
+            ),
         )
         encoded_chunk_sets = encoder.encode_chunks(dense)
 

@@ -81,8 +81,13 @@ def _build_pipeline(snapshot, recipes_path: Path | None) -> Any:
         from ..runtime.dense_pipeline import DensePipeline
         return DensePipeline(snapshot)
     if snapshot.retrieval_strategy == "hybrid":
+        from ..core.config import DATA_PATHS
         from ..runtime.hybrid_pipeline import HybridPipeline
-        return HybridPipeline(snapshot, recipes_path=str(recipes_path))
+        return HybridPipeline(
+            snapshot,
+            recipes_path=str(recipes_path),
+            descriptions_path=DATA_PATHS.get("recipe_descriptions"),
+        )
     raise ValueError(
         f"Unknown retrieval strategy: {snapshot.retrieval_strategy!r}"
     )

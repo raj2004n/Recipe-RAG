@@ -35,13 +35,14 @@ STAGE_CONFIG_KEYS: dict[str, dict[str, tuple[str, ...]]] = {
         PATHS_CONFIG_FILE: ("configs", "data.cleaned_recipes"),
     },
     "chunk": {
-        PATHS_CONFIG_FILE: ("configs",),
+        PATHS_CONFIG_FILE: ("configs", "data.recipe_descriptions"),
     },
     "transform": {
         BASE_CONFIG_FILE: (
             "encoder.model_id",
             "encoder.batch_size",
             "encoder.normalize_embeddings",
+            "encoder.document_max_seq_length",
         ),
         PATHS_CONFIG_FILE: ("configs",),
     },

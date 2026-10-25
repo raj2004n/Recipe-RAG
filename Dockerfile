@@ -75,8 +75,10 @@ ARG SNAPSHOT=hybrid_20260927_1431_0
 COPY snapshots/$SNAPSHOT ./snapshots/$SNAPSHOT
 COPY snapshots/registry.json ./snapshots/registry.json
 COPY data/processed/cleaned_recipes.json ./data/processed/cleaned_recipes.json
+# The reranker reads the same descriptions the dense index was built from.
+COPY data/descriptions/recipe_descriptions_20261024.jsonl ./data/descriptions/recipe_descriptions_20261024.jsonl
 
-# pre-baked HF hub cache for Qwen3.5-0.8B, bge-reranker-v2-m3, all-MiniLM-L6-v2
+# pre-baked HF hub cache for Qwen3.5-0.8B, bge-reranker-v2-m3, bge-m3
 COPY .docker/weights /models/hub
 
 # the LoRA adapter the served snapshot's generator config names. It goes to the

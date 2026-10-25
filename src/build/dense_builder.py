@@ -40,6 +40,9 @@ class DenseBuilder(BaseBuilder):
             model_id=config.get(BASE_CONFIG_FILE, "encoder.model_id"),
             batch_size=config.get(BASE_CONFIG_FILE, "encoder.batch_size"),
             normalize_embeddings=config.get(BASE_CONFIG_FILE, "encoder.normalize_embeddings"),
+            document_max_seq_length=config.get(
+                BASE_CONFIG_FILE, "encoder.document_max_seq_length"
+            ),
         )
         # returns list containing one encoded chunk set
         encoded_chunk_sets = encoder.encode_chunks(chunk_sets)

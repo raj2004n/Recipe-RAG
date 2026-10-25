@@ -23,6 +23,10 @@ data:
   # Per-type system messages for the eval drafters (dev-tool only, not copied
   # into snapshots). Loaded by src/pairs/prompts_drafter/system_messages.py.
   eval_system_messages: configs/eval_system_messages.yaml
+  # Prose descriptions of every recipe, written by scripts/describe_recipes.py.
+  # The hybrid build embeds them as its dense chunks and the reranker reads them
+  # alongside the whole recipe.
+  recipe_descriptions: data/descriptions/recipe_descriptions_20261024.jsonl
 
 datasets:
   dir: datasets/

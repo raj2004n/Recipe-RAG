@@ -17,7 +17,7 @@ mkdir -p .docker/weights
 models=(
   Qwen/Qwen3.5-0.8B
   BAAI/bge-reranker-v2-m3
-  sentence-transformers/all-MiniLM-L6-v2
+  BAAI/bge-m3
 )
 
 for model in "${models[@]}"; do

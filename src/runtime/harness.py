@@ -7,7 +7,7 @@ from pathlib import Path
 import mlflow
 from transformers import AutoTokenizer
 
-from ..core.config import BASE_CONFIG
+from ..core.config import BASE_CONFIG, DATA_PATHS
 from ..snapshot.datasets.resolver import LocalDatasetResolver
 from ..snapshot import loader, registry
 from ..snapshot.paths import SnapshotPaths
@@ -125,7 +125,11 @@ def build_pipeline(snapshot, recipes_path: Path | None = None):
     if strategy == "hybrid":
         if recipes_path is None:
             raise ValueError("hybrid evaluation needs the recipes path")
-        return HybridPipeline(snapshot, recipes_path=str(recipes_path))
+        return HybridPipeline(
+            snapshot,
+            recipes_path=str(recipes_path),
+            descriptions_path=DATA_PATHS.get("recipe_descriptions"),
+        )
     raise ValueError(f"Unknown retrieval strategy: {strategy!r}")
 
 

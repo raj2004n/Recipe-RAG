@@ -5,30 +5,33 @@ rag:
   strategy: hybrid
 
 encoder:
-  model_id: sentence-transformers/all-MiniLM-L6-v2
-  batch_size: 32
+  model_id: BAAI/bge-m3
+  batch_size: 4
   normalize_embeddings: true
+  query_max_seq_length: 1800
+  document_max_seq_length: 8192
 
 indexer:
   type: FlatIP
-  dimension: 384 # for all-MiniLM-L6-v2
-  
+  dimension: 1024 # for bge-m3
+
 retriever:
   top_k: 10
   score_threshold: 0.5
 
 hybrid:
   fusion:
-    strategy: rrf          # rrf | weighted_sum
+    strategy: union        # rrf | weighted_sum | union
     rrf_k: 60
     weight_dense: 1.0
     weight_sparse: 1.0
   retrieval:
-    top_k_dense: 50
-    top_k_sparse: 50
+    top_k_dense: 10
+    top_k_sparse: 10
   reranker:
     model_id: BAAI/bge-reranker-v2-m3
-    max_length: 512
+    max_length: 8192
+    batch_size: 1
     top_n: 10
   prompt:
     final_top_k: 2         # recipes after dedupe-by-recipe-id

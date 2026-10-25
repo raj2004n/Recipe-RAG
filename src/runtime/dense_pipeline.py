@@ -26,6 +26,12 @@ class DensePipeline:
             model_id=snapshot.base_config["encoder"]["model_id"],
             batch_size=snapshot.base_config["encoder"]["batch_size"],
             normalize_embeddings=snapshot.base_config["encoder"]["normalize_embeddings"],
+            query_max_seq_length=snapshot.base_config["encoder"].get(
+                "query_max_seq_length"
+            ),
+            document_max_seq_length=snapshot.base_config["encoder"].get(
+                "document_max_seq_length"
+            ),
         )
 
         indexer = Indexer(

@@ -29,6 +29,7 @@ stages:
     deps:
     - scripts/build_rag.py
     - data/processed/cleaned_recipes.json
+    - data/descriptions/recipe_descriptions_20261024.jsonl
     - build/staging/metadata.json
     - src/build/
     - src/runtime/
@@ -39,6 +40,7 @@ stages:
     params:
     - configs/paths_config.yaml:
       - configs
+      - data.recipe_descriptions
     outs:
     - build/staging/chunks/
 
@@ -57,6 +59,7 @@ stages:
       - encoder.model_id
       - encoder.batch_size
       - encoder.normalize_embeddings
+      - encoder.document_max_seq_length
     - configs/paths_config.yaml:
       - configs
     outs:

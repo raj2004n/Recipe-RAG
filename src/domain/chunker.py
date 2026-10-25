@@ -5,7 +5,11 @@ from typing import Iterator
 from .types import Chunk, ChunkSet, Recipe
 
 
-def chunk_recipes(strategy, recipes_path: Path) -> list[ChunkSet]:
+def chunk_recipes(
+    strategy,
+    recipes_path: Path,
+    descriptions_path: Path | None = None,
+) -> list[ChunkSet]:
     # load recipes as recipe list[Recipe]
     with open(recipes_path) as f:
         recipes = [Recipe(**recipe) for recipe in json.load(f)]
@@ -26,7 +30,11 @@ def chunk_recipes(strategy, recipes_path: Path) -> list[ChunkSet]:
 
     elif strategy == "hybrid":
         sprase_chunks = _chunk_it_ing(recipes, chunk_id)
-        dense_chunks = _chunk_info(recipes, chunk_id)
+        dense_chunks = (
+            _chunk_descriptions(recipes, descriptions_path, chunk_id)
+            if descriptions_path is not None
+            else _chunk_info(recipes, chunk_id)
+        )
         result = [
             ChunkSet(
                 name="sparse",
@@ -136,6 +144,36 @@ def _chunk_info(recipes: list[Recipe], chunk_id: Iterator[int]) -> list[Chunk]:
                     chunk_type="info",
                     text=_format_info(i)
                 )
+        )
+    return chunks
+
+
+def _chunk_descriptions(
+    recipes: list[Recipe],
+    descriptions_path: Path,
+    chunk_id: Iterator[int],
+) -> list[Chunk]:
+    """Produce one chunk per recipe holding its whole prose description, leaving out recipes with no row since an empty description would match every query without carrying signal."""
+    descriptions: dict[int, str] = {}
+    with open(descriptions_path) as f:
+        for line in f:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            descriptions[row["recipe_id"]] = row["description"]
+
+    chunks = []
+    for r in recipes:
+        description = descriptions.get(r.recipe_id)
+        if not description:
+            continue
+        chunks.append(
+            Chunk(
+                chunk_id=next(chunk_id),
+                recipe_id=r.recipe_id,
+                chunk_type="description",
+                text=description,
+            )
         )
     return chunks
 

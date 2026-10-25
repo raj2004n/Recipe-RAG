@@ -34,8 +34,8 @@ _EVAL_SLICES = {
 }
 
 # Hybrid arms scored separately. The two retrievers are scored on their own
-# chunk rankings, the fused arm on the RRF list, and the last arm on the
-# reranked list the pipeline serves.
+# chunk rankings, the fused arm on the fused recipe list, and the last arm on
+# the reranked list the pipeline serves.
 _ARMS = ("dense", "sparse", "fused", "fused+rerank")
 
 
@@ -104,6 +104,23 @@ def _arm_retrieve_for(pipeline, arm: str, snapshot):
 
     def sparse(query, k):
         return _recipe_ids(pipeline.bm25_retriever.retrieve(query))
+
+    if pipeline.fusion_strategy == "union":
+        def fused_union(query, k):
+            return pipeline.recipe_candidates(query)
+
+        def reranked_union(query, k):
+            return [
+                recipe_id
+                for recipe_id, _ in pipeline.ranked_recipes(query, top_n=top_n)
+            ]
+
+        return {
+            "dense": dense,
+            "sparse": sparse,
+            "fused": fused_union,
+            "fused+rerank": reranked_union,
+        }[arm]
 
     def fused_chunks(query):
         return pipeline.fuser.fuse(

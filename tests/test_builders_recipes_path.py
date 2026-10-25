@@ -63,7 +63,7 @@ def test_hybrid_builder_chunk_takes_recipes_path(tmp_path: Path, monkeypatch, ca
 
     captured: dict = {}
 
-    def fake_chunk_recipes(*, strategy, recipes_path):
+    def fake_chunk_recipes(*, strategy, recipes_path, descriptions_path=None):
         captured["strategy"] = strategy
         captured["recipes_path"] = recipes_path
         return []
