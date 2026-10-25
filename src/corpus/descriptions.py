@@ -99,13 +99,20 @@ def render_recipe(recipe: dict) -> str:
     return "\n\n".join(parts)
 
 
+_DESCRIPTION_OPEN = re.compile(r"<description>", re.IGNORECASE)
+_DESCRIPTION_CLOSE = re.compile(r"</description>", re.IGNORECASE)
 _DESCRIPTION_BLOCK = re.compile(
     r"<description>(.*?)</description>", re.DOTALL | re.IGNORECASE
 )
 
 
 def extract_description(text: str) -> str | None:
-    """The last non-empty description block in the text, or None when there is none."""
+    """The last non-empty description block, or None when either tag is absent."""
+    if not (
+        _DESCRIPTION_OPEN.search(text)
+        and _DESCRIPTION_CLOSE.search(text)
+    ):
+        return None
     blocks = [block.strip() for block in _DESCRIPTION_BLOCK.findall(text)]
     return next((block for block in reversed(blocks) if block), None)
 
@@ -299,11 +306,19 @@ def summarise(rows: list[dict], recipes_in_input: int,
 def describe_recipes(recipes_path: Path, output_path: Path | None = None,
                      model_id: str = MODEL_ID, token_budget: int = TOKEN_BUDGET,
                      limit: int | None = None, workers: int = MAX_WORKERS,
-                     resume: bool = False, show_raw: bool = False) -> int:
+                     resume: bool = False, show_raw: bool = False,
+                     recipe_ids: list[int] | None = None) -> int:
     """Write one description per recipe, with the rows and a manifest beside them."""
     recipes_path = Path(recipes_path)
     recipes = json.loads(recipes_path.read_text())
     logger.info("read %d recipes from %s", len(recipes), recipes_path)
+
+    requested_ids = set(recipe_ids) if recipe_ids is not None else None
+    if requested_ids is not None:
+        recipes = [
+            recipe for recipe in recipes
+            if recipe["recipe_id"] in requested_ids
+        ]
 
     if limit is not None:
         recipes = sorted(recipes, key=lambda recipe: recipe["recipe_id"])[:limit]
@@ -350,7 +365,10 @@ def describe_recipes(recipes_path: Path, output_path: Path | None = None,
     )
 
     created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    run_kind = "limited" if limit is not None else "full"
+    if requested_ids is not None:
+        run_kind = "targeted"
+    else:
+        run_kind = "limited" if limit is not None else "full"
     totals = Counter()
     failures: list[dict] = []
 
@@ -361,6 +379,9 @@ def describe_recipes(recipes_path: Path, output_path: Path | None = None,
             "created_at": created_at,
             "state": state,
             "run": run_kind,
+            "target_recipe_ids": (
+                sorted(requested_ids) if requested_ids is not None else None
+            ),
             "output": str(out_path),
             "method": METHOD,
             "dataset": {
@@ -441,8 +462,8 @@ def describe_recipes(recipes_path: Path, output_path: Path | None = None,
             handle.write(json.dumps(row) + "\n")
     os.replace(temp_path, out_path)
 
-    # A limited run is a scratch slice, so only a full run gets a pointer.
-    if run_kind == "full":
+    # A limited run is a scratch slice, so only a full or targeted run gets a pointer.
+    if run_kind in ("full", "targeted"):
         add_to_dvc(out_path)
 
     summary = summarise(rows, len(recipes), pending=pending_count,

@@ -1,40 +1,9 @@
-# Promotion gate criteria. Standalone by design: this file is deliberately not
-# in the `config_files` list of configs/paths_config.yaml, so the criteria never
-# travel inside a sealed snapshot; they are read only by the gate script
-# (scripts/promote_snapshot.py) at promotion time.
-#
-# Uncalibrated. The end-to-end run scores the 350-row tag-built retrieval set
-# with the binary rubric, and the 2026-09-12 bars were calibrated on 32 golden
-# rows with the old core and expectedness dimensions, so none of those metric
-# names appears in a current run. The bars below are placeholders: every
-# at_least floor is 0.0 and every at_most cap is 1.0, so the gate records each
-# check and passes every complete run. The first real 350-row run should replace
-# them with its recorded values, in the way the previous set was calibrated.
-#
-# Runs land in the store at the default tracking URI (sqlite:///mlflow.db,
-# overridable via RECIPE_RAG_MLFLOW_TRACKING_URI); start an mlflow server on
-# that store only if you want to browse the runs in the UI.
-#
-# A gate run evaluates the slice bars against the slice aggregates of the
-# candidate snapshot's end-to-end run, and the per-query-type bars against every
-# query type the run contains. Every bar must clear its threshold for the
-# snapshot to pass; a bar with no value in the run is a failed check, so an
-# incomplete or failed run fails closed. A rubric item passes only when both
-# judge calls say YES, and the at_most disagreement bars encode the judge-noise
-# rule; at 1.0 they cannot fail until they are calibrated.
-
 gate:
-  # The MLflow experiment that holds the candidate's end-to-end eval run and
-  # the run parameter that marks which snapshot it evaluated.
   experiment: rag-end-to-end-eval
   run_marker_param: snapshot_name
 
-  # Printed in the promote report header. 350 rows is a sanity bar, not
-  # statistical proof.
   sample_size_caveat: "350 retrieval rows (110 lexical, 120 semantic, 120 compositional): a sanity bar, not statistical proof"
 
-  # Slice-level bars over the e2e run's slice aggregates. Placeholder values
-  # until a 350-row run provides the calibration (see header).
   bars:
     at_least:
       rubric.G1.pass_rate: 0.0
@@ -51,9 +20,6 @@ gate:
       rubric.G3.disagreement: 1.0
       rubric.G4.disagreement: 1.0
 
-  # Floors applied to every query type present in the run, so one weak query
-  # type cannot hide under the slice mean. Placeholder values until a 350-row
-  # run provides the calibration (see header).
   per_query_type_bars:
     at_least:
       rubric.G1.pass_rate: 0.0

@@ -1,31 +1,13 @@
 data:
   raw_recipes: data/raw/recipes.jsonl
   cleaned_recipes: data/processed/cleaned_recipes.json
-  # Same file as cleaned_recipes, declared under a domain-specific name so the
-  # eval-quality reporter's coverage denominator is self-documenting.
   eval_corpus_recipes: data/processed/cleaned_recipes.json
-  # The hand-verified eval set. Lives at data/eval/golden_prompts.jsonl.
   eval_golden_prompts: data/eval/golden_prompts.jsonl
-  # Hand-verified user-question prompts that feed into the golden dataset.
-  # Lives next to golden_prompts.jsonl so the review step can read both without extra config.
   eval_prompts: data/eval/prompts.jsonl
-  # Drafted reference answers for the verified prompts; one row per prompt
-  # keyed by (query_type, _primary_id). Lives next to golden_prompts.jsonl
-  # for the same reason.
   eval_answers: data/eval/golden_answers.jsonl
-  # The tag-built retrieval queries; rows carry query, query_type and
-  # recipe_ids, so the retrieval run scores them directly and the end-to-end
-  # run reads the ranked ids it saves.
   eval_retrieval_queries: data/eval/retrieval_queries_20261023.jsonl
-  # The seven-field tag vector per recipe, which the end-to-end eval uses to
-  # credit a served recipe that matches a ground-truth recipe's tags.
   eval_recipe_tags: data/eval/recipe_tags_20261023.jsonl
-  # Per-type system messages for the eval drafters (dev-tool only, not copied
-  # into snapshots). Loaded by src/pairs/prompts_drafter/system_messages.py.
   eval_system_messages: configs/eval_system_messages.yaml
-  # Prose descriptions of every recipe, written by scripts/describe_recipes.py.
-  # The hybrid build embeds them as its dense chunks and the reranker reads them
-  # alongside the whole recipe.
   recipe_descriptions: data/descriptions/recipe_descriptions_20261024.jsonl
 
 datasets:
@@ -34,4 +16,4 @@ datasets:
 configs:
   base_config: configs/base_config.yaml
   prompts_config: configs/prompts_config.yaml
-  paths_config: configs/paths_config.yaml # self references so lifecycle.py can save paths_config without hardcoding path
+  paths_config: configs/paths_config.yaml

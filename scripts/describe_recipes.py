@@ -37,6 +37,13 @@ def main() -> None:
         help="Describe only the first N recipes, in recipe_id order.",
     )
     parser.add_argument(
+        "--recipe-ids",
+        type=int,
+        nargs="+",
+        default=None,
+        help="Describe only these recipe ids.",
+    )
+    parser.add_argument(
         "--workers",
         type=int,
         default=MAX_WORKERS,
@@ -76,6 +83,7 @@ def main() -> None:
         workers=args.workers,
         resume=args.resume,
         show_raw=args.show_raw,
+        recipe_ids=args.recipe_ids,
     ))
 
 

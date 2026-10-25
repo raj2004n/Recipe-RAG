@@ -1,15 +1,12 @@
-#TODO: Add dataset_generator prompts, first need to test how to properly input
-#TODO: Add save / load paths
-#TODO: Consider different config files
 rag:
   strategy: hybrid
 
 encoder:
   model_id: BAAI/bge-m3
-  batch_size: 4
+  batch_size: 16
   normalize_embeddings: true
-  query_max_seq_length: 1800
-  document_max_seq_length: 8192
+  query_max_seq_length: 512
+  document_max_seq_length: 600
 
 indexer:
   type: FlatIP
@@ -30,7 +27,7 @@ hybrid:
     top_k_sparse: 10
   reranker:
     model_id: BAAI/bge-reranker-v2-m3
-    max_length: 8192
+    max_length: 4000
     batch_size: 1
     top_n: 10
   prompt:
@@ -44,9 +41,6 @@ generator:
   return_tensors: pt
   adapter_path: artifacts/student/qwen3.5-0.8b_lora_r16_20260919_1757/epoch_02
 
-# Drafts the user-question prompts half of the eval-data golden subset. Eight
-# rows per query type produce the 72-row hand-verified dataset. max_workers=2
-# because the model is a cloud provider with a per-minute token cap.
 prompts_drafter:
   model_id: minimax-m3:cloud
   max_retries: 3
@@ -54,29 +48,18 @@ prompts_drafter:
   max_workers: 2
   per_type_count: 8
 
-# Drafts reference answers for the verified prompts, once prompts have been
-# approved in the review step.
 answers_drafter:
   model_id: deepseek-v4-pro:cloud
   max_retries: 3
   backoff_base: 2
   max_workers: 2
 
-# LLM-as-judge for the generation eval harness (scripts/evaluate_generation.py).
-# The temperature is deliberately small but nonzero so the two judging calls
-# per row sample independently and the disagreement rate measures real judge
-# noise; a temperature of 0 would return identical scores and measure nothing.
-# num_ctx must hold the query plus two whole recipes plus the generated
-# answer, and for the expectedness persona the reference answer too.
-# num_predict has to cover the judge's own reasoning tokens as well as the
-# JSON: the probe run showed 800 truncating the JSON mid-string roughly three
-# times out of four on minimax-m3:cloud, while 2000 completed every call.
 generation_judge:
   model_id: minimax-m3:cloud
   temperature: 0.2
   num_ctx: 16384
   num_predict: 3000
-  seed: 42        # passed through for reproducible reruns; provider may ignore it
+  seed: 42
   judge_calls: 2
   max_retries: 3
   backoff_base: 2
