@@ -48,7 +48,9 @@ jobs:
           grep -v '^faiss-gpu' requirements/base.txt > /tmp/base.no-faiss.txt
           grep -v '^-r base.txt' requirements/serve.txt > /tmp/serve.extras.txt
           grep -vE '^(-r serve\.txt|-r base\.txt)' requirements/dev.txt > /tmp/dev.extras.txt
-          python -m pip install -r /tmp/base.no-faiss.txt -r /tmp/serve.extras.txt -r /tmp/dev.extras.txt
+          # dvc lives in build.txt, which CI does not install, and the graph
+          # test runs `python -m dvc`.
+          python -m pip install -r /tmp/base.no-faiss.txt -r /tmp/serve.extras.txt -r /tmp/dev.extras.txt dvc==3.67.1
           python -m pip install --no-deps faiss-gpu==1.14.3
       - name: Run tests
         run: pytest -q
