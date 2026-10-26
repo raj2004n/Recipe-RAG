@@ -71,6 +71,7 @@ Thumbs.db
 # Agent harness state
 .agents/
 .claude/
+.codebase-memory/
 CLAUDE.md
 
 # Generated and temporary output
