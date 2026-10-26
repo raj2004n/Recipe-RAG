@@ -7,9 +7,14 @@ from pathlib import Path
 
 import mlflow
 
+from src.core.checksum import file_checksum
 from src.core.config import DATA_PATHS
 from src.core.logging import configure_logging
-from src.evaluation.end_to_end_evaluator import EndToEndEvaluator, tag_vector
+from src.evaluation.end_to_end_evaluator import (
+    EndToEndEvaluator,
+    read_jsonl,
+    tag_vector,
+)
 from src.runtime.harness import (
     add_common_args,
     begin_mlflow_run,
@@ -43,6 +48,11 @@ def parse_args():
         "--retrieval", type=str, required=True,
         help="Ranked-id JSON written by evaluate_retrieval --out; a hybrid "
              "artifact must come from an --arms run.",
+    )
+    parser.add_argument(
+        "--resume", action="store_true",
+        help="Reuse the answers and judged rows already in the results file "
+             "and judge only what is missing, instead of starting over.",
     )
     return parser.parse_args()
 
@@ -124,6 +134,44 @@ def _load_recipe_tags(path: str) -> dict[int, tuple]:
     return tags
 
 
+def _row_key(row: dict) -> str:
+    """The key a row's ranked ids and stored results are held under."""
+    return row["query_id"] if row.get("query_id") is not None else row["query"]
+
+
+def _resume_state(
+    out_path: Path, rows: list[dict], manifest: dict
+) -> list[dict]:
+    """The judged rows from an earlier run, refusing a run that differs."""
+    records = read_jsonl(out_path)
+    if not records:
+        raise SystemExit(f"nothing to resume in {out_path}")
+    stored = records[0].get("manifest")
+    if stored is None:
+        raise SystemExit(
+            f"{out_path} carries no run manifest; rerun without --resume"
+        )
+    for field, value in manifest.items():
+        if stored.get(field) != value:
+            raise SystemExit(
+                f"cannot resume: {field} is {stored.get(field)!r} in "
+                f"{out_path}, {value!r} in this run; delete "
+                f"{out_path} and the answers file to start over"
+            )
+    judged = records[1:]
+    known = {_row_key(row) for row in rows}
+    keys = [_row_key(row) for row in judged]
+    unknown = [key for key in keys if key not in known]
+    if unknown:
+        raise SystemExit(
+            f"{out_path} holds {len(unknown)} rows this run does not, "
+            f"first: {unknown[0]!r}"
+        )
+    if len(set(keys)) != len(keys):
+        raise SystemExit(f"{out_path} holds a row more than once")
+    return judged
+
+
 def _print_results(results: dict) -> None:
     print("\n[e2e] slice")
     print_scores(results["slice"])
@@ -172,7 +220,42 @@ def main():
         k=k,
         judge_calls=judge_cfg["judge_calls"],
     )
-    results = evaluator.evaluate(rows)
+    out_path = Path(DATA_PATHS["eval_end_to_end_results"])
+    answers_path = Path(DATA_PATHS["eval_end_to_end_answers"])
+    manifest = {
+        "snapshot": folder,
+        "retrieval": args.retrieval,
+        "retrieval_checksum": file_checksum(Path(args.retrieval)),
+        "serving_k": k,
+        "judge_model_id": judge_cfg["model_id"],
+        "judge_prompt_hash": judge_prompt_hash(),
+        "judge_calls": judge_cfg["judge_calls"],
+        "rows": len(rows),
+    }
+    if args.resume:
+        judged = _resume_state(out_path, rows, manifest)
+        logger.info(
+            "resuming %s: %d of %d rows already judged",
+            out_path, len(judged), len(rows),
+        )
+    else:
+        judged = []
+        answers_path.write_text("")
+        logger.info("writing %s and %s", out_path, answers_path)
+
+    with out_path.open("a" if args.resume else "w") as sink:
+
+        def on_row(row):
+            sink.write(json.dumps(row) + "\n")
+            sink.flush()
+
+        if not args.resume:
+            sink.write(json.dumps({"manifest": manifest}) + "\n")
+            sink.flush()
+
+        results = evaluator.evaluate(
+            rows, answers_path=answers_path, judged=judged, on_row=on_row
+        )
 
     if args.no_mlflow:
         _print_results(results)

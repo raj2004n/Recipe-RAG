@@ -3,36 +3,37 @@ stages:
   set_strategy:
     cmd: python -m scripts.build_rag --run set_strategy
     deps:
-    - path: configs/base_config.yaml
-      hash: md5
-      md5: 4699da22d44dc7ebd7af440a470cc396
-      size: 2541
-    - path: configs/paths_config.yaml
-      hash: md5
-      md5: 88450aab8f79de16e18e1b0c70dfc31d
-      size: 1776
     - path: scripts/build_rag.py
       hash: md5
-      md5: dba17dc9d0aad4665a4f9190eb7127d0
-      size: 12072
-    - path: src/rag/core/checksum.py
+      md5: 90ac8d1bcbc6a8b62d71d1771972d6db
+      size: 12241
+    - path: src/core/checksum.py
       hash: md5
-      md5: 67bc347b341c2ef525ba9114292e38e7
-      size: 796
-    - path: src/rag/core/config.py
+      md5: 9f0e51744dd588486f5e45c7debf234b
+      size: 358
+    - path: src/core/config.py
       hash: md5
-      md5: 3e04808319eb706e64d6c58903105b61
-      size: 1449
-    - path: src/rag/core/datasets/
+      md5: 19d310e4554296da68c8cf2d3c6f61b1
+      size: 4629
+    - path: src/snapshot/
       hash: md5
-      md5: f3f6196d9b3238da7612207f8e282be1.dir
-      size: 15738
+      md5: 1871cb23a4cbb7ce81e8e40d6f3a7527.dir
+      size: 94000
+      nfiles: 22
+    - path: src/snapshot/datasets/
+      hash: md5
+      md5: a8eaa49c08b36ee226385655dc90384a.dir
+      size: 13094
       nfiles: 6
-    - path: src/rag/core/snapshot/
-      hash: md5
-      md5: f634accb14e7ee9054a0a52509459d43.dir
-      size: 92952
-      nfiles: 14
+    params:
+      configs/base_config.yaml:
+        rag.strategy: hybrid
+      configs/paths_config.yaml:
+        configs:
+          base_config: configs/base_config.yaml
+          prompts_config: configs/prompts_config.yaml
+          paths_config: configs/paths_config.yaml
+        data.cleaned_recipes: data/processed/cleaned_recipes.json
     outs:
     - path: build/staging/metadata.json
       hash: md5
@@ -59,8 +60,8 @@ stages:
       size: 15125798
     - path: scripts/preprocess.py
       hash: md5
-      md5: 46a5bf539de7fe5b4d0a41961a6127dc
-      size: 259
+      md5: b4896d7826396ae0ba7a74719c6ce8b1
+      size: 253
     outs:
     - path: data/processed/cleaned_recipes.json
       hash: md5
@@ -73,162 +74,223 @@ stages:
       hash: md5
       md5: c8a2375b0f5da89b8915dad22eb7a046
       size: 80
-    - path: configs/base_config.yaml
+    - path: data/descriptions/recipe_descriptions_20261024.jsonl
       hash: md5
-      md5: 4699da22d44dc7ebd7af440a470cc396
-      size: 2541
+      md5: 91374dcfc69d23520cf1ca418643463a
+      size: 3516961
     - path: data/processed/cleaned_recipes.json
       hash: md5
       md5: 8eab36d61aad1983ec16cdcbd871b78f
       size: 19627371
     - path: scripts/build_rag.py
       hash: md5
-      md5: dba17dc9d0aad4665a4f9190eb7127d0
-      size: 12072
-    - path: src/rag/builder/
+      md5: 90ac8d1bcbc6a8b62d71d1771972d6db
+      size: 12241
+    - path: src/build/
       hash: md5
-      md5: 01d9599cf96fcfbef338c066d90b0bcb.dir
-      size: 36128
-      nfiles: 9
-    - path: src/rag/core/
+      md5: 4cf8db856ea29f4c14f845cf9d22e231.dir
+      size: 49770
+      nfiles: 16
+    - path: src/core/
       hash: md5
-      md5: 8d8dc7aa1dc3ae172a1be219eab1905a.dir
-      size: 133886
-      nfiles: 34
-    - path: src/rag/data/preprocessor.py
+      md5: 320ea62871535357e062211519aaced0.dir
+      size: 17647
+      nfiles: 12
+    - path: src/corpus/preprocessor.py
       hash: md5
-      md5: dcfbb3c503a7c260a15873e59304510d
-      size: 11170
-    - path: src/rag/data/recipe_format.py
+      md5: e645e08679de8bfb155e795947306b44
+      size: 10806
+    - path: src/domain/
       hash: md5
-      md5: 93a0e0baa92aaed0321e506996c4cd35
-      size: 2040
-    - path: src/rag/retrieval/
+      md5: 1e9d8093d433cc287edee79bb714ee20.dir
+      size: 41868
+      nfiles: 10
+    - path: src/runtime/
       hash: md5
-      md5: f2aceab906c37ac4ca331e25cd37abcb.dir
-      size: 87045
-      nfiles: 29
+      md5: fca6f0c617d8657e587ff72da56aa4fa.dir
+      size: 95024
+      nfiles: 20
+    - path: src/snapshot/
+      hash: md5
+      md5: 1871cb23a4cbb7ce81e8e40d6f3a7527.dir
+      size: 94000
+      nfiles: 22
+    params:
+      configs/paths_config.yaml:
+        configs:
+          base_config: configs/base_config.yaml
+          prompts_config: configs/prompts_config.yaml
+          paths_config: configs/paths_config.yaml
+        data.recipe_descriptions: 
+          data/descriptions/recipe_descriptions_20261024.jsonl
     outs:
     - path: build/staging/chunks/
       hash: md5
-      md5: 0530d0bf27e79fda8051649e323a4905.dir
-      size: 12702759
+      md5: 6d0f361dbe5876e50d5c80d622b8ae27.dir
+      size: 5963184
       nfiles: 1
   transform:
     cmd: python -m scripts.build_rag --run transform
     deps:
     - path: build/staging/chunks/
       hash: md5
-      md5: 0530d0bf27e79fda8051649e323a4905.dir
-      size: 12702759
+      md5: 6d0f361dbe5876e50d5c80d622b8ae27.dir
+      size: 5963184
       nfiles: 1
-    - path: configs/base_config.yaml
-      hash: md5
-      md5: 4699da22d44dc7ebd7af440a470cc396
-      size: 2541
     - path: scripts/build_rag.py
       hash: md5
-      md5: dba17dc9d0aad4665a4f9190eb7127d0
-      size: 12072
-    - path: src/rag/builder/
+      md5: 90ac8d1bcbc6a8b62d71d1771972d6db
+      size: 12241
+    - path: src/build/
       hash: md5
-      md5: 01d9599cf96fcfbef338c066d90b0bcb.dir
-      size: 36128
-      nfiles: 9
-    - path: src/rag/core/
+      md5: 4cf8db856ea29f4c14f845cf9d22e231.dir
+      size: 49770
+      nfiles: 16
+    - path: src/core/
       hash: md5
-      md5: 8d8dc7aa1dc3ae172a1be219eab1905a.dir
-      size: 133886
-      nfiles: 34
-    - path: src/rag/retrieval/
+      md5: 320ea62871535357e062211519aaced0.dir
+      size: 17647
+      nfiles: 12
+    - path: src/domain/
       hash: md5
-      md5: f2aceab906c37ac4ca331e25cd37abcb.dir
-      size: 87045
-      nfiles: 29
+      md5: 1e9d8093d433cc287edee79bb714ee20.dir
+      size: 41868
+      nfiles: 10
+    - path: src/runtime/
+      hash: md5
+      md5: fca6f0c617d8657e587ff72da56aa4fa.dir
+      size: 95024
+      nfiles: 20
+    - path: src/snapshot/
+      hash: md5
+      md5: 1871cb23a4cbb7ce81e8e40d6f3a7527.dir
+      size: 94000
+      nfiles: 22
+    params:
+      configs/base_config.yaml:
+        encoder.batch_size: 16
+        encoder.document_max_seq_length: 600
+        encoder.model_id: BAAI/bge-m3
+        encoder.normalize_embeddings: true
+      configs/paths_config.yaml:
+        configs:
+          base_config: configs/base_config.yaml
+          prompts_config: configs/prompts_config.yaml
+          paths_config: configs/paths_config.yaml
     outs:
     - path: build/staging/transformed_chunks/
       hash: md5
-      md5: 3a7e31055db411a07ead94e8fdb82952.dir
-      size: 139721222
+      md5: 9039fb0080288795a57c96468aec876c.dir
+      size: 64203405
       nfiles: 2
   index:
     cmd: python -m scripts.build_rag --run index
     deps:
     - path: build/staging/transformed_chunks/
       hash: md5
-      md5: 3a7e31055db411a07ead94e8fdb82952.dir
-      size: 139721222
+      md5: 9039fb0080288795a57c96468aec876c.dir
+      size: 64203405
       nfiles: 2
-    - path: configs/base_config.yaml
-      hash: md5
-      md5: 4699da22d44dc7ebd7af440a470cc396
-      size: 2541
     - path: scripts/build_rag.py
       hash: md5
-      md5: dba17dc9d0aad4665a4f9190eb7127d0
-      size: 12072
-    - path: src/rag/builder/
+      md5: 90ac8d1bcbc6a8b62d71d1771972d6db
+      size: 12241
+    - path: src/build/
       hash: md5
-      md5: 01d9599cf96fcfbef338c066d90b0bcb.dir
-      size: 36128
-      nfiles: 9
-    - path: src/rag/core/
+      md5: 4cf8db856ea29f4c14f845cf9d22e231.dir
+      size: 49770
+      nfiles: 16
+    - path: src/core/
       hash: md5
-      md5: 8d8dc7aa1dc3ae172a1be219eab1905a.dir
-      size: 133886
-      nfiles: 34
-    - path: src/rag/retrieval/
+      md5: 320ea62871535357e062211519aaced0.dir
+      size: 17647
+      nfiles: 12
+    - path: src/domain/
       hash: md5
-      md5: f2aceab906c37ac4ca331e25cd37abcb.dir
-      size: 87045
-      nfiles: 29
+      md5: 1e9d8093d433cc287edee79bb714ee20.dir
+      size: 41868
+      nfiles: 10
+    - path: src/runtime/
+      hash: md5
+      md5: fca6f0c617d8657e587ff72da56aa4fa.dir
+      size: 95024
+      nfiles: 20
+    - path: src/snapshot/
+      hash: md5
+      md5: 1871cb23a4cbb7ce81e8e40d6f3a7527.dir
+      size: 94000
+      nfiles: 22
+    params:
+      configs/base_config.yaml:
+        indexer.dimension: 1024
+        indexer.type: FlatIP
+      configs/paths_config.yaml:
+        configs:
+          base_config: configs/base_config.yaml
+          prompts_config: configs/prompts_config.yaml
+          paths_config: configs/paths_config.yaml
     outs:
     - path: build/staging/index/
       hash: md5
-      md5: 4a5e03753ac9ff4c34f4491b4e52bc26.dir
-      size: 27148761
+      md5: 7c639fce976eb3aed6f388884ed87705.dir
+      size: 18459889
       nfiles: 3
   finalise_build:
     cmd: python -m scripts.build_rag --run finalise_build
     deps:
     - path: build/staging/chunks/
       hash: md5
-      md5: 0530d0bf27e79fda8051649e323a4905.dir
-      size: 12702759
+      md5: 6d0f361dbe5876e50d5c80d622b8ae27.dir
+      size: 5963184
       nfiles: 1
     - path: build/staging/index/
       hash: md5
-      md5: 4a5e03753ac9ff4c34f4491b4e52bc26.dir
-      size: 27148761
+      md5: 7c639fce976eb3aed6f388884ed87705.dir
+      size: 18459889
       nfiles: 3
     - path: build/staging/transformed_chunks/
       hash: md5
-      md5: 3a7e31055db411a07ead94e8fdb82952.dir
-      size: 139721222
+      md5: 9039fb0080288795a57c96468aec876c.dir
+      size: 64203405
       nfiles: 2
     - path: configs/base_config.yaml
       hash: md5
-      md5: 4699da22d44dc7ebd7af440a470cc396
-      size: 2541
+      md5: bd3a8753a4762e237ad06c21543c9b18
+      size: 1228
     - path: configs/paths_config.yaml
       hash: md5
-      md5: 88450aab8f79de16e18e1b0c70dfc31d
-      size: 1776
+      md5: f121826ea151765cf56105f30d6e68c7
+      size: 725
     - path: configs/prompts_config.yaml
       hash: md5
-      md5: 4b7cfd04f384b3e1c3ff20dd9b7fd50c
-      size: 913
+      md5: 06169ca7a4b268be5fc7e637d4cad2cb
+      size: 161
     - path: scripts/build_rag.py
       hash: md5
-      md5: dba17dc9d0aad4665a4f9190eb7127d0
-      size: 12072
-    - path: src/rag/builder/
+      md5: 90ac8d1bcbc6a8b62d71d1771972d6db
+      size: 12241
+    - path: src/build/
       hash: md5
-      md5: 01d9599cf96fcfbef338c066d90b0bcb.dir
-      size: 36128
-      nfiles: 9
-    - path: src/rag/core/
+      md5: 4cf8db856ea29f4c14f845cf9d22e231.dir
+      size: 49770
+      nfiles: 16
+    - path: src/core/
       hash: md5
-      md5: 8d8dc7aa1dc3ae172a1be219eab1905a.dir
-      size: 133886
-      nfiles: 34
+      md5: 320ea62871535357e062211519aaced0.dir
+      size: 17647
+      nfiles: 12
+    - path: src/domain/
+      hash: md5
+      md5: 1e9d8093d433cc287edee79bb714ee20.dir
+      size: 41868
+      nfiles: 10
+    - path: src/runtime/
+      hash: md5
+      md5: fca6f0c617d8657e587ff72da56aa4fa.dir
+      size: 95024
+      nfiles: 20
+    - path: src/snapshot/
+      hash: md5
+      md5: 1871cb23a4cbb7ce81e8e40d6f3a7527.dir
+      size: 94000
+      nfiles: 22

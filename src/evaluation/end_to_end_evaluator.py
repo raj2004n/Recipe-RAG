@@ -1,5 +1,8 @@
+import json
 import logging
-from collections.abc import Sequence
+import tempfile
+from collections.abc import Callable, Sequence
+from pathlib import Path
 
 from ..domain.recipe_format import recipe_to_string
 from .generator_evaluator import structural_checks
@@ -34,6 +37,27 @@ def tag_vector(record: dict) -> tuple:
         tuple(sorted(record[field])) if isinstance(record[field], list) else record[field]
         for field in TAG_FIELDS
     )
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    """The complete records in a JSON-lines file, dropping a partial last line."""
+    if not path.exists():
+        return []
+    raw = path.read_text()
+    records = []
+    consumed = 0
+    for number, line in enumerate(raw.splitlines(keepends=True), start=1):
+        # A run killed mid-write leaves its last line unterminated.
+        if not line.endswith("\n"):
+            break
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            raise ValueError(f"{path} has a malformed line {number}") from None
+        consumed += len(line)
+    if consumed != len(raw):
+        path.write_text(raw[:consumed])
+    return records
 
 
 class EndToEndEvaluator:
@@ -72,8 +96,47 @@ class EndToEndEvaluator:
         self.k = k
         self.judge_calls = judge_calls
 
-    def evaluate(self, rows: Sequence[dict]) -> dict:
-        """Score every row and aggregate over the slice and query type."""
+    def evaluate(
+        self,
+        rows: Sequence[dict],
+        answers_path: Path | None = None,
+        judged: Sequence[dict] = (),
+        on_row: Callable[[dict], None] | None = None,
+    ) -> dict:
+        """Generate the missing answers, judge the unjudged rows, and
+        aggregate over the slice and query type."""
+        self._validate(rows)
+        if answers_path is None:
+            with tempfile.TemporaryDirectory() as tmp:
+                return self._evaluate_into(
+                    rows, Path(tmp) / "answers.jsonl", judged, on_row
+                )
+        return self._evaluate_into(rows, answers_path, judged, on_row)
+
+    def _evaluate_into(
+        self,
+        rows: Sequence[dict],
+        answers_path: Path,
+        judged: Sequence[dict],
+        on_row: Callable[[dict], None] | None,
+    ) -> dict:
+        """Generate, judge and aggregate a run over one answers file."""
+        self._generate_missing(rows, answers_path)
+        per_row = self._judge_missing(rows, answers_path, judged, on_row)
+        query_types = sorted({row.get("query_type") for row in per_row})
+        return {
+            "per_row": per_row,
+            "slice": self._aggregate(per_row),
+            "query_type": {
+                query_type: self._aggregate(
+                    [r for r in per_row if r["query_type"] == query_type]
+                )
+                for query_type in query_types
+            },
+        }
+
+    def _validate(self, rows: Sequence[dict]) -> None:
+        """Refuse rows the retrieval artifact does not cover."""
         missing = [
             self._row_key(row) for row in rows
             if self._row_key(row) not in self.retrieval
@@ -93,19 +156,6 @@ class EndToEndEvaluator:
                     f"retrieval artifact has no {arm} ids for "
                     f"{len(missing_arm)} rows, first: {missing_arm[0]!r}"
                 )
-
-        per_row = [self._evaluate_row(row) for row in rows]
-        query_types = sorted({row.get("query_type") for row in per_row})
-        return {
-            "per_row": per_row,
-            "slice": self._aggregate(per_row),
-            "query_type": {
-                query_type: self._aggregate(
-                    [r for r in per_row if r["query_type"] == query_type]
-                )
-                for query_type in query_types
-            },
-        }
 
     @staticmethod
     def _row_key(row: dict) -> str:
@@ -129,7 +179,49 @@ class EndToEndEvaluator:
                 f"recipe {recipe_id} has no tag vector in the tags file"
             ) from None
 
-    def _evaluate_row(self, row: dict) -> dict:
+    def _generate_missing(self, rows: Sequence[dict], answers_path: Path) -> None:
+        """Append an answer for every row the answers file does not hold."""
+        stored = {
+            self._row_key(record) for record in read_jsonl(answers_path)
+        }
+        with answers_path.open("a") as sink:
+            for row in rows:
+                if self._row_key(row) in stored:
+                    continue
+                sink.write(json.dumps(self._prepare_row(row)) + "\n")
+                sink.flush()
+
+    def _judge_missing(
+        self,
+        rows: Sequence[dict],
+        answers_path: Path,
+        judged: Sequence[dict],
+        on_row: Callable[[dict], None] | None,
+    ) -> list[dict]:
+        """Judge the rows without a stored result, handing each new one on."""
+        prepared = {
+            self._row_key(record): record
+            for record in read_jsonl(answers_path)
+        }
+        stored = {self._row_key(record): record for record in judged}
+        per_row = []
+        for row in rows:
+            key = self._row_key(row)
+            if key in stored:
+                per_row.append(stored[key])
+                continue
+            if key not in prepared:
+                raise ValueError(
+                    f"answers file has no prepared row for {key!r}"
+                )
+            result = self._judge_row(prepared[key])
+            if on_row is not None:
+                on_row(result)
+            per_row.append(result)
+        return per_row
+
+    def _prepare_row(self, row: dict) -> dict:
+        """Generate one row's answer and record what the judge does not touch."""
         key = self._row_key(row)
         query = row["query"]
         ranked_ids = list(self.retrieval[key])[: self.k]
@@ -159,12 +251,6 @@ class EndToEndEvaluator:
 
         flags = structural_checks(response, texts)
 
-        verdicts = [
-            self.judge.score_rubric(query, context, response)
-            for _ in range(self.judge_calls)
-        ]
-        items = rubric_judgment(verdicts)
-
         ground_truth = set(row["recipe_ids"])
         ground_truth_vectors = {
             self._tag_vector(recipe_id) for recipe_id in ground_truth
@@ -193,13 +279,29 @@ class EndToEndEvaluator:
             "context_truncated": len(included) < len(texts),
             "generated": response,
             "structural": flags,
-            "rubric": items,
-            "request_pass": items_pass(items, REQUEST_ITEMS),
-            "context_pass": items_pass(items, CONTEXT_ITEMS),
-            "rubric_judge": [
-                v.model_dump() if v else None for v in verdicts
-            ],
+            "context": context,
         }
+
+    def _judge_row(self, prepared: dict) -> dict:
+        """Score one prepared row against its context and return the row."""
+        verdicts = [
+            self.judge.score_rubric(
+                prepared["query"], prepared["context"], prepared["generated"]
+            )
+            for _ in range(self.judge_calls)
+        ]
+        items = rubric_judgment(verdicts)
+
+        row = {
+            key: value for key, value in prepared.items() if key != "context"
+        }
+        row["rubric"] = items
+        row["request_pass"] = items_pass(items, REQUEST_ITEMS)
+        row["context_pass"] = items_pass(items, CONTEXT_ITEMS)
+        row["rubric_judge"] = [
+            v.model_dump() if v else None for v in verdicts
+        ]
+        return row
 
     @classmethod
     def _aggregate(cls, rows: Sequence[dict]) -> dict:

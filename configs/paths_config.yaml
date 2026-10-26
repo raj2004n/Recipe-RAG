@@ -7,6 +7,8 @@ data:
   eval_answers: data/eval/golden_answers.jsonl
   eval_retrieval_queries: data/eval/retrieval_queries_20261023.jsonl
   eval_recipe_tags: data/eval/recipe_tags_20261023.jsonl
+  eval_end_to_end_results: data/eval/results_e2e.jsonl
+  eval_end_to_end_answers: data/eval/answers_e2e.jsonl
   eval_system_messages: configs/eval_system_messages.yaml
   recipe_descriptions: data/descriptions/recipe_descriptions_20261024.jsonl
 

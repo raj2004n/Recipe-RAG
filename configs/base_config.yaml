@@ -55,10 +55,10 @@ answers_drafter:
   max_workers: 2
 
 generation_judge:
-  model_id: minimax-m3:cloud
+  model_id: minimax-m3.1-flash:cloud
   temperature: 0.2
   num_ctx: 16384
-  num_predict: 3000
+  num_predict: -1
   seed: 42
   judge_calls: 2
   max_retries: 3

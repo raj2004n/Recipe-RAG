@@ -1,6 +1,10 @@
 import pytest
 
-from src.evaluation.end_to_end_evaluator import EndToEndEvaluator, tag_vector
+from src.evaluation.end_to_end_evaluator import (
+    EndToEndEvaluator,
+    read_jsonl,
+    tag_vector,
+)
 from src.evaluation.generator_evaluator import RubricItemVerdict, RubricVerdict
 
 
@@ -296,3 +300,57 @@ def test_missing_retriever_arm_key_raises():
             judge,
             retrieval_arms={"dense": {"q1": [3]}, "sparse": {}},
         ).evaluate([_row()])
+
+
+class _CountingGenerator:
+    def __init__(self):
+        self.calls = 0
+
+    def generate(self, system, user):
+        self.calls += 1
+        return WELL_FORMED
+
+
+def test_resume_reuses_stored_answers_and_judged_rows(tmp_path):
+    answers = tmp_path / "answers.jsonl"
+    rows = [_row("q1"), _row("q2")]
+    retrieval = {"q1": [3, 7], "q2": [3, 7]}
+    first = _evaluator(
+        retrieval, _StubJudge([_all_yes() for _ in range(4)])
+    ).evaluate(rows, answers_path=answers)
+
+    generator = _CountingGenerator()
+    judge = _StubJudge([_all_yes(), _all_yes()])
+    resumed = EndToEndEvaluator(
+        prompt_builder=_PromptBuilder(),
+        generator=generator,
+        judge=judge,
+        recipes_by_id={rid: _recipe(rid) for rid in (1, 2, 3, 7, 99)},
+        retrieval=retrieval,
+        retrieval_arms={"dense": retrieval, "sparse": retrieval},
+        recipe_tags=_tags(),
+        k=2,
+        judge_calls=2,
+    ).evaluate(rows, answers_path=answers, judged=first["per_row"][:1])
+
+    assert generator.calls == 0
+    assert len(judge.calls) == 2
+    assert resumed["slice"]["rows"] == 2
+    assert resumed["per_row"][0] == first["per_row"][0]
+    assert resumed["per_row"][1]["query_id"] == "q2"
+
+
+def test_read_jsonl_drops_a_partial_trailing_line(tmp_path):
+    path = tmp_path / "rows.jsonl"
+    path.write_text('{"query_id": "q1"}\n{"query_id": "q2"')
+
+    assert read_jsonl(path) == [{"query_id": "q1"}]
+    assert path.read_text() == '{"query_id": "q1"}\n'
+
+
+def test_read_jsonl_refuses_a_malformed_complete_line(tmp_path):
+    path = tmp_path / "rows.jsonl"
+    path.write_text('{"query_id": "q1"}\nnot json\n')
+
+    with pytest.raises(ValueError, match="malformed line 2"):
+        read_jsonl(path)

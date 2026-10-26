@@ -235,8 +235,9 @@ class JudgeClient:
     the options dict for sampling control: a small nonzero temperature so two
     calls can genuinely disagree, an explicit num_ctx sized for the packed
     judge prompt (query plus two whole recipes plus the generated answer, and
-    for expectedness the reference answer too), a num_predict cap, and an
-    optional seed. Judge calls that fail to parse or validate are retried with
+    for expectedness the reference answer too), a num_predict setting that is
+    omitted when it is not positive so the provider does not cap output, and
+    an optional seed. Judge calls that fail to parse or validate are retried with
     backoff; a row whose calls all fail is recorded with no score rather than
     dropping the row, so the per-row file stays uniform.
     """
@@ -264,8 +265,9 @@ class JudgeClient:
         options = {
             "temperature": self.temperature,
             "num_ctx": self.num_ctx,
-            "num_predict": self.num_predict,
         }
+        if self.num_predict > 0:
+            options["num_predict"] = self.num_predict
         if self.seed is not None:
             options["seed"] = self.seed
         last_error: Exception | None = None
