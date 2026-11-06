@@ -131,31 +131,22 @@ retrieve → fuse → rerank → prompt → answer
 ```
 
 ### Retrieval
+...
 
-A query goes to two retrievers, and they are deliberately bad at different things.
+#### Dense
+A dense retriever maps queries and documents into a continuous vector space, making them great for capturing semantic relationships, synonyms, and contextual nuances. At query time, the request is encoded with the same encoder and the documents whose vectors are closest by cosine similarity are returned as best semantic match. Because the queries and encoded separately, FAISS is used in this projet to index the document vectors (once) and answer each query with fast nearest-neighbour search.
 
-The dense retriever embeds a recipe's `info` text with `BAAI/bge-m3`. `info` is where a recipe
-talks about itself rather than listing steps: how to serve it, what to swap, how long it keeps,
-what to do with the leftovers. A recipe's info entries are joined in their stored order and split
-only if the next entry would push the text past 8192 tokens, which is bge-m3's window; at this
-corpus size every recipe fits in one chunk, so the encoder sees all of its info. bge-m3 was
-trained on query and answer pairs rather than sentence similarity, which is why a query like
-"it's a hot day, give me a recipe" can land near a gazpacho instead of near the word "hot".
+Where the query vector lands in the embedding space, and therefore determine which documents (recipes) are closest, depends on the data and objective the encoder was trained on. Broadly, an encoder trained on sentence-pair similarity will organize the space around equivalance of meaning, while one trained on query-answer pairs organize it around which passage answers a request.
 
-The sparse retriever is BM25 over one ingredients chunk and one instructions chunk per recipe.
-It knows nothing about a hot day, but it is precise about the words themselves: an ingredient, a
-technique, a dish name.
+I initialially used the `sentence-transformers/all-MiniLM-L6-v2`. It was fine tuned with a symmetric constrastive objective on paired sentences and paragraphs, treating other pairs in each batch as negatives. I found this approach was weak for recipe retrieval. For example the query: `"give me a nice recipe for a hot day"` returns `Cheese and Bacon Dip` and `Baked Vegetable Frittata` as the top two. `hot` is semantically similar to warm, but I wanted the query to land near food eaten on hot days. A second constaint was the 256 token window, which forced the documents into smaller chunks to fit. What the those chunks are, is dicussed later.
 
-Each retriever returns five hits. I union the two lists, dedupe by chunk id, and resolve each
-chunk back to its recipe, so a recipe reaches the reranker once even when several of its chunks
-were hit. The two lists are not ranked against each other; each retriever gets an equal say and
-the reranker settles it.
+After realising I needed the retriever to focus on answering the request instead of finding similar documents, I moved to `BAII/bge-m3`. Its dense head is trained with query-passage objective and hard negatives, so it learns to separate a descrpition that answers a request from one that only shares its subject. For the same query it retrieves `Maple Sweet Potato Salad - With Whipped Tahini And Crispy Chickpeas` and `Marinated Vegetarian Pasta Salad` as the top two recipes. Its token window is 8,192, which measured to leave plenty of headroom for the chosen chunks.
 
-The reranker, `BAAI/bge-reranker-v2-m3`, scores the query against the whole recipe plus its info
-block, one pair at a time, since a batch at 8192 does not fit the card, and the highest scoring
-recipes go to the prompt builder. I let it see the whole recipe rather than the matched chunk
-because a fragment hides the parts of the recipe that answer the query, and because ranking the
-full text is closer to the question of whether this recipe is the right dinner.
+#### Sparse
+
+#### Chunks
+
+#### Reranker
 
 ### Augmentation
 
