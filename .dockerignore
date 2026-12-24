@@ -1,0 +1,76 @@
+# Keep the build context to what the Dockerfile copies. Everything else is
+# working, eval or experimental state.
+
+# Version control, agent and editor state
+.git
+.gitignore
+.github
+.lavish
+.agents
+.claude
+.codebase-memory
+.vscode
+CLAUDE.md
+README.md
+
+# Python working files
+.venv
+**/__pycache__
+*.py[cod]
+*.egg-info
+.pytest_cache
+.ruff_cache
+
+# Build, eval, docs, scripts and scratch
+build
+tests
+docs
+scripts
+notebook
+temp
+logs
+*.log
+crawler
+.dvc
+*.dvc
+dvc.yaml
+dvc.lock
+.dvcignore
+pyproject.toml
+requirements/build.txt
+requirements/dev.txt
+retrieval.json
+skills-lock.json
+
+# MLflow and experiment state
+mlflow.db
+mlruns
+mlartifacts
+
+# Old staged model weights
+.docker
+
+# Configs not read at serve
+configs/eval_system_messages.yaml
+configs/promotion.yaml
+
+# Data not copied into the image
+data/raw
+data/eval
+data/pairs
+data/processed/cleaned_recipes_old.json
+data/descriptions/recipe_descriptions_20261024_manifest.json
+
+# Snapshots older than the default served folder, and build-only files in them
+snapshots/hybrid_20260824_1722_0
+snapshots/hybrid_20260927_1431_0
+snapshots/hybrid_20261008_1621_0
+snapshots/hybrid_20261008_1622_0
+snapshots/hybrid_20261025_1207_0
+snapshots/*/transformed_chunks
+
+# Adapters and judge outputs not copied into the image
+artifacts/judge
+artifacts/student/qwen3.5-0.8b_lora_r16_20260919_1757/epoch_01
+artifacts/student/qwen3.5-0.8b_lora_r16_20260919_1757/epoch_03
+artifacts/student/qwen3.5-0.8b_lora_r16_20260919_1757/run_manifest.json
