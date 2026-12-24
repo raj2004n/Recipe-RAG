@@ -39,6 +39,10 @@ def parse_args():
         "--report-only", action="store_true",
         help="Print the report and stop; never write to the registry.",
     )
+    parser.add_argument(
+        "--run-id", type=str, default=None,
+        help="MLflow run id to gate the snapshot with instead of finding the newest run marked with the snapshot folder name.",
+    )
     return parser.parse_args()
 
 
@@ -166,18 +170,25 @@ def main():
 
     gate = config["gate"]
     mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
-    try:
-        run = find_latest_run(folder, gate["experiment"], gate["run_marker_param"])
-    except RuntimeError as exc:
-        print(f"error: {exc}")
-        sys.exit(2)
+    if args.run_id:
+        try:
+            run = mlflow.get_run(args.run_id)
+        except Exception as exc:
+            print(f"error: could not read MLflow run {args.run_id!r}: {exc}")
+            sys.exit(2)
+    else:
+        try:
+            run = find_latest_run(folder, gate["experiment"], gate["run_marker_param"])
+        except RuntimeError as exc:
+            print(f"error: {exc}")
+            sys.exit(2)
 
-    if run is None:
-        print(
-            f"error: no {gate['experiment']!r} run found for snapshot {folder!r}. "
-            f"Run scripts.evaluate_end_to_end --snapshot {folder} first."
-        )
-        sys.exit(2)
+        if run is None:
+            print(
+                f"error: no {gate['experiment']!r} run found for snapshot {folder!r}. "
+                f"Run scripts.evaluate_end_to_end --snapshot {folder} first."
+            )
+            sys.exit(2)
 
     params = dict(run.data.params)
     if params.get("limit") is not None:
