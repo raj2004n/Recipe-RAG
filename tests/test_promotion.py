@@ -325,3 +325,34 @@ def test_gate_report_only_writes_nothing_on_a_failing_run(monkeypatch, tmp_path)
         promote_snapshot.main()
     assert exit_info.value.code == 1
     assert not paths.registry_file.exists()
+
+
+def test_gate_uses_explicit_run_id_instead_of_search(monkeypatch, tmp_path):
+    paths = types.SimpleNamespace(registry_file=tmp_path / "registry.json")
+    monkeypatch.setattr(
+        promote_snapshot.SnapshotPaths, "from_paths_config",
+        staticmethod(lambda config: paths),
+    )
+    monkeypatch.setattr(promote_snapshot, "resolve_snapshot_folder", lambda target: "hybrid_1")
+    monkeypatch.setattr(
+        promote_snapshot.registry, "get_status_for_folder", lambda *args: "complete"
+    )
+
+    seen = {}
+    def fake_get_run(run_id):
+        seen["run_id"] = run_id
+        return _RunWithoutMetrics()
+
+    def fail_search(*args, **kwargs):
+        raise AssertionError("find_latest_run should not be called with --run-id")
+
+    monkeypatch.setattr(promote_snapshot.mlflow, "get_run", fake_get_run)
+    monkeypatch.setattr(promote_snapshot, "find_latest_run", fail_search)
+    monkeypatch.setattr(
+        sys, "argv", ["promote_snapshot", "--run-id", "explicit-run", "--report-only"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        promote_snapshot.main()
+    assert exit_info.value.code == 1
+    assert seen["run_id"] == "explicit-run"

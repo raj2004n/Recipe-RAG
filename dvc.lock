@@ -17,12 +17,12 @@ stages:
       size: 4629
     - path: src/snapshot/
       hash: md5
-      md5: 1871cb23a4cbb7ce81e8e40d6f3a7527.dir
+      md5: bf09eabb4017904cc11858d86bd4673d.dir
       size: 94000
       nfiles: 22
     - path: src/snapshot/datasets/
       hash: md5
-      md5: a8eaa49c08b36ee226385655dc90384a.dir
+      md5: 4ff50edad2c5a1b4b8d4b26943d7d756.dir
       size: 13094
       nfiles: 6
     params:
@@ -88,12 +88,12 @@ stages:
       size: 12241
     - path: src/build/
       hash: md5
-      md5: 4cf8db856ea29f4c14f845cf9d22e231.dir
-      size: 49770
+      md5: a28f362416c8d20924e93c43bf4471c6.dir
+      size: 49979
       nfiles: 16
     - path: src/core/
       hash: md5
-      md5: 320ea62871535357e062211519aaced0.dir
+      md5: 993f4fbee9bc366df756edeb1d32be10.dir
       size: 17647
       nfiles: 12
     - path: src/corpus/preprocessor.py
@@ -102,17 +102,17 @@ stages:
       size: 10806
     - path: src/domain/
       hash: md5
-      md5: 1e9d8093d433cc287edee79bb714ee20.dir
+      md5: 23ebc8c8d4a66f8d01f7576440b17edc.dir
       size: 41868
       nfiles: 10
     - path: src/runtime/
       hash: md5
-      md5: fca6f0c617d8657e587ff72da56aa4fa.dir
-      size: 95024
+      md5: abcbdbe2039a5b398eea1f4b3f2ba8a4.dir
+      size: 95054
       nfiles: 20
     - path: src/snapshot/
       hash: md5
-      md5: 1871cb23a4cbb7ce81e8e40d6f3a7527.dir
+      md5: bf09eabb4017904cc11858d86bd4673d.dir
       size: 94000
       nfiles: 22
     params:
@@ -143,27 +143,27 @@ stages:
       size: 12241
     - path: src/build/
       hash: md5
-      md5: 4cf8db856ea29f4c14f845cf9d22e231.dir
-      size: 49770
+      md5: a28f362416c8d20924e93c43bf4471c6.dir
+      size: 49979
       nfiles: 16
     - path: src/core/
       hash: md5
-      md5: 320ea62871535357e062211519aaced0.dir
+      md5: 993f4fbee9bc366df756edeb1d32be10.dir
       size: 17647
       nfiles: 12
     - path: src/domain/
       hash: md5
-      md5: 1e9d8093d433cc287edee79bb714ee20.dir
+      md5: 23ebc8c8d4a66f8d01f7576440b17edc.dir
       size: 41868
       nfiles: 10
     - path: src/runtime/
       hash: md5
-      md5: fca6f0c617d8657e587ff72da56aa4fa.dir
-      size: 95024
+      md5: abcbdbe2039a5b398eea1f4b3f2ba8a4.dir
+      size: 95054
       nfiles: 20
     - path: src/snapshot/
       hash: md5
-      md5: 1871cb23a4cbb7ce81e8e40d6f3a7527.dir
+      md5: bf09eabb4017904cc11858d86bd4673d.dir
       size: 94000
       nfiles: 22
     params:
@@ -180,16 +180,16 @@ stages:
     outs:
     - path: build/staging/transformed_chunks/
       hash: md5
-      md5: 9039fb0080288795a57c96468aec876c.dir
-      size: 64203405
+      md5: 0de85c5244c4be18640e04a19715e3ca.dir
+      size: 56280410
       nfiles: 2
   index:
     cmd: python -m scripts.build_rag --run index
     deps:
     - path: build/staging/transformed_chunks/
       hash: md5
-      md5: 9039fb0080288795a57c96468aec876c.dir
-      size: 64203405
+      md5: 0de85c5244c4be18640e04a19715e3ca.dir
+      size: 56280410
       nfiles: 2
     - path: scripts/build_rag.py
       hash: md5
@@ -197,27 +197,27 @@ stages:
       size: 12241
     - path: src/build/
       hash: md5
-      md5: 4cf8db856ea29f4c14f845cf9d22e231.dir
-      size: 49770
+      md5: a28f362416c8d20924e93c43bf4471c6.dir
+      size: 49979
       nfiles: 16
     - path: src/core/
       hash: md5
-      md5: 320ea62871535357e062211519aaced0.dir
+      md5: 993f4fbee9bc366df756edeb1d32be10.dir
       size: 17647
       nfiles: 12
     - path: src/domain/
       hash: md5
-      md5: 1e9d8093d433cc287edee79bb714ee20.dir
+      md5: 23ebc8c8d4a66f8d01f7576440b17edc.dir
       size: 41868
       nfiles: 10
     - path: src/runtime/
       hash: md5
-      md5: fca6f0c617d8657e587ff72da56aa4fa.dir
-      size: 95024
+      md5: abcbdbe2039a5b398eea1f4b3f2ba8a4.dir
+      size: 95054
       nfiles: 20
     - path: src/snapshot/
       hash: md5
-      md5: 1871cb23a4cbb7ce81e8e40d6f3a7527.dir
+      md5: bf09eabb4017904cc11858d86bd4673d.dir
       size: 94000
       nfiles: 22
     params:
@@ -232,7 +232,7 @@ stages:
     outs:
     - path: build/staging/index/
       hash: md5
-      md5: 7c639fce976eb3aed6f388884ed87705.dir
+      md5: 57b766dbbf1af4c44c7ff8d115a5d34d.dir
       size: 18459889
       nfiles: 3
   finalise_build:
@@ -245,22 +245,22 @@ stages:
       nfiles: 1
     - path: build/staging/index/
       hash: md5
-      md5: 7c639fce976eb3aed6f388884ed87705.dir
+      md5: 57b766dbbf1af4c44c7ff8d115a5d34d.dir
       size: 18459889
       nfiles: 3
     - path: build/staging/transformed_chunks/
       hash: md5
-      md5: 9039fb0080288795a57c96468aec876c.dir
-      size: 64203405
+      md5: 0de85c5244c4be18640e04a19715e3ca.dir
+      size: 56280410
       nfiles: 2
     - path: configs/base_config.yaml
       hash: md5
-      md5: bd3a8753a4762e237ad06c21543c9b18
-      size: 1228
+      md5: 2c0597fde3fd2e037a6281ab586aed84
+      size: 1234
     - path: configs/paths_config.yaml
       hash: md5
-      md5: f121826ea151765cf56105f30d6e68c7
-      size: 725
+      md5: 91aa102c0c01503bc682ee550c886d2d
+      size: 835
     - path: configs/prompts_config.yaml
       hash: md5
       md5: 06169ca7a4b268be5fc7e637d4cad2cb
@@ -271,26 +271,26 @@ stages:
       size: 12241
     - path: src/build/
       hash: md5
-      md5: 4cf8db856ea29f4c14f845cf9d22e231.dir
-      size: 49770
+      md5: a28f362416c8d20924e93c43bf4471c6.dir
+      size: 49979
       nfiles: 16
     - path: src/core/
       hash: md5
-      md5: 320ea62871535357e062211519aaced0.dir
+      md5: 993f4fbee9bc366df756edeb1d32be10.dir
       size: 17647
       nfiles: 12
     - path: src/domain/
       hash: md5
-      md5: 1e9d8093d433cc287edee79bb714ee20.dir
+      md5: 23ebc8c8d4a66f8d01f7576440b17edc.dir
       size: 41868
       nfiles: 10
     - path: src/runtime/
       hash: md5
-      md5: fca6f0c617d8657e587ff72da56aa4fa.dir
-      size: 95024
+      md5: abcbdbe2039a5b398eea1f4b3f2ba8a4.dir
+      size: 95054
       nfiles: 20
     - path: src/snapshot/
       hash: md5
-      md5: 1871cb23a4cbb7ce81e8e40d6f3a7527.dir
+      md5: bf09eabb4017904cc11858d86bd4673d.dir
       size: 94000
       nfiles: 22

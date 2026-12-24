@@ -1,3 +1,4 @@
+import torch
 from sentence_transformers import SentenceTransformer
 from ..domain.types import ChunkSet, EncodedChunk, EncodedChunkSet
 import numpy as np
@@ -12,7 +13,10 @@ class Encoder:
         query_max_seq_length: int | None = None,
         document_max_seq_length: int | None = None,
     ):
-        self.model = SentenceTransformer(model_id)
+        self.model = SentenceTransformer(
+            model_id,
+            model_kwargs={"torch_dtype": torch.bfloat16},
+        )
         self.batch_size = batch_size
         self.normalize_embeddings = normalize_embeddings
         self.query_max_seq_length = query_max_seq_length
