@@ -256,3 +256,20 @@ def test_resolve_ui_key_needs_a_public_key_when_unnamed(monkeypatch):
     monkeypatch.delenv("RAMSAY_UI_KEY", raising=False)
     with pytest.raises(RuntimeError):
         _resolve_ui_key({"ops-admin-2026": "admin"})
+
+
+async def test_ui_shutdown_forwards_without_a_key(client, monkeypatch):
+    """The page holds no key; the forward calls the keyed shutdown route."""
+    from src.serve.routes import shutdown as shutdown_route
+
+    calls = []
+    monkeypatch.setattr(
+        shutdown_route, "_stop_process", lambda: calls.append(True)
+    )
+
+    async with client as c:
+        r = await c.post("/ui/shutdown")
+
+    assert r.status_code == 200
+    assert r.json() == {"status": "shutting_down"}
+    assert calls == [True]

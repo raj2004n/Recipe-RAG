@@ -14,6 +14,7 @@ const el = {
   fieldError: byId("field-error"),
   chip: byId("chip"),
   chipText: byId("chip-text"),
+  shutdown: byId("shutdown"),
   about: byId("about"),
   aboutBody: byId("about-body"),
   result: byId("result"),
@@ -418,6 +419,23 @@ for (const example of document.querySelectorAll(".example")) {
 
 el.retry.addEventListener("click", () => {
   if (lastQuery) generate(lastQuery);
+});
+
+/* Stopping the service is what the terminal's Ctrl+C does. Ask first, then
+   leave the page in a state that says the service is gone. */
+el.shutdown.addEventListener("click", async () => {
+  if (!window.confirm("Stop the recipe service?")) return;
+
+  el.shutdown.disabled = true;
+  try {
+    const response = await fetch("/ui/shutdown", { method: "POST" });
+    if (!response.ok) throw new Error("shutdown refused");
+    setChip("down", "service stopped");
+    el.shutdown.textContent = "Service stopped";
+  } catch (error) {
+    el.shutdown.disabled = false;
+    setChip("down", "could not stop service");
+  }
 });
 
 /* The one action with a server cost, so it reloads into a fresh request for
