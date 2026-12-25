@@ -60,3 +60,9 @@ async def ui_health(request: Request) -> JSONResponse:
 @router.get("/ui/info")
 async def ui_info(request: Request) -> JSONResponse:
     return _verbatim(await _forward(request, "GET", "/info"))
+
+
+@router.post("/ui/shutdown")
+async def ui_shutdown(request: Request) -> JSONResponse:
+    """Stop the service; the key stays server-side like the other forwarders."""
+    return _verbatim(await _forward(request, "POST", "/shutdown"))

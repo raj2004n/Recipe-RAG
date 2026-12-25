@@ -13,6 +13,7 @@ from .errors import install_error_handlers
 from .routes import health as health_route
 from .routes import info as info_route
 from .routes import query as query_route
+from .routes import shutdown as shutdown_route
 from .routes import ui as ui_route
 
 logger = logging.getLogger(__name__)
@@ -181,6 +182,7 @@ def create_app() -> FastAPI:
     app.include_router(health_route.router)
     app.include_router(info_route.router)
     app.include_router(query_route.router)
+    app.include_router(shutdown_route.router)
     app.include_router(ui_route.router)
 
     @app.get("/", include_in_schema=False)
