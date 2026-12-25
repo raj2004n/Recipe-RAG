@@ -1,0 +1,19 @@
+services:
+  recipe-rag:
+    build: .
+    image: recipe-rag:local
+    ports:
+      # loopback only: the browser page is keyless, so anything reaching the
+      # port can spend GPU time
+      - "127.0.0.1:8000:8000"
+    environment:
+      RECIPE_RAG_API_KEYS: ${RECIPE_RAG_API_KEYS:?set RECIPE_RAG_API_KEYS}
+    volumes:
+      - ${HOME}/.cache/huggingface:/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

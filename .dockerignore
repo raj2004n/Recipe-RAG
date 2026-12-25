@@ -1,47 +1,76 @@
-# Keep the docker build context lean. Everything the image needs stays: the app
-# under src/, configs/, requirements/, the sealed snapshot folder and its
-# registry, the dataset cleaned_recipes.json, and the staged model weights
-# under .docker/weights/. Everything else in the tree is build/working state
-# that would otherwise be shipped to the builder on every image build.
-#
-# The snapshot folder name is baked by ARG SNAPSHOT at build time, so the
-# sealed folders cannot be excluded piecemeal here; any sealed snapshot (a few
-# hundred MB over the tree) rides in with the one the build actually copies.
+# Keep the build context to what the Dockerfile copies. Everything else is
+# working, eval or experimental state.
 
-# Version control and agent/editor state
+# Version control, agent and editor state
 .git
 .gitignore
 .github
 .lavish
 .agents
 .claude
+.codebase-memory
+.vscode
 CLAUDE.md
+README.md
 
 # Python working files
 .venv
 **/__pycache__
 *.py[cod]
 *.egg-info
-.eggs
+.pytest_cache
+.ruff_cache
 
-# Local data, model repos, and experiment state not copied into the image
-data/raw
-data/eval
-models
-mlruns
-mlflow.db
-mlartifacts
-.tmp
-
-# DVC internals and pointer files
-.dvc
-*.dvc
-
-# Dev tooling and docs not needed at runtime
-scripts
+# Build, eval, docs, scripts and scratch
+build
 tests
 docs
-
-# Scratch and logs
+scripts
+notebook
 temp
+logs
 *.log
+crawler
+.dvc
+*.dvc
+dvc.yaml
+dvc.lock
+.dvcignore
+pyproject.toml
+requirements/build.txt
+requirements/dev.txt
+retrieval.json
+skills-lock.json
+
+# MLflow and experiment state
+mlflow.db
+mlruns
+mlartifacts
+
+# Old staged model weights
+.docker
+
+# Configs not read at serve
+configs/eval_system_messages.yaml
+configs/promotion.yaml
+
+# Data not copied into the image
+data/raw
+data/eval
+data/pairs
+data/processed/cleaned_recipes_old.json
+data/descriptions/recipe_descriptions_20261024_manifest.json
+
+# Snapshots older than the default served folder, and build-only files in them
+snapshots/hybrid_20260824_1722_0
+snapshots/hybrid_20260927_1431_0
+snapshots/hybrid_20261008_1621_0
+snapshots/hybrid_20261008_1622_0
+snapshots/hybrid_20261025_1207_0
+snapshots/*/transformed_chunks
+
+# Adapters and judge outputs not copied into the image
+artifacts/judge
+artifacts/student/qwen3.5-0.8b_lora_r16_20260919_1757/epoch_01
+artifacts/student/qwen3.5-0.8b_lora_r16_20260919_1757/epoch_03
+artifacts/student/qwen3.5-0.8b_lora_r16_20260919_1757/run_manifest.json
