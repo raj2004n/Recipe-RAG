@@ -1,4 +1,6 @@
 import json
+import logging
+import os
 from pathlib import Path
 
 from ..build.encoder import Encoder
@@ -14,6 +16,8 @@ from .prompt_builder import PromptBuilder
 from .generator import Generator
 from transformers import AutoTokenizer
 from ..snapshot import Snapshot
+
+logger = logging.getLogger(__name__)
 
 
 class HybridPipeline:
@@ -43,8 +47,11 @@ class HybridPipeline:
         hybrid_cfg = cfg["hybrid"]
 
         # dense retriever
+        encoder_model = os.environ.get(
+            "RECIPE_RAG_ENCODER_MODEL", cfg["encoder"]["model_id"]
+        )
         encoder = Encoder(
-            model_id=cfg["encoder"]["model_id"],
+            model_id=encoder_model,
             batch_size=cfg["encoder"]["batch_size"],
             normalize_embeddings=cfg["encoder"]["normalize_embeddings"],
             query_max_seq_length=cfg["encoder"].get("query_max_seq_length"),
@@ -64,6 +71,7 @@ class HybridPipeline:
             indexer=indexer,
             top_k=hybrid_cfg["retrieval"]["top_k_dense"],
         )
+        logger.info("encoder model=%s", encoder_model)
 
         # sparse retriever
         if not snapshot.bm25_indexed_chunk_sets:
@@ -91,11 +99,15 @@ class HybridPipeline:
                 weight_dense=fusion_cfg.get("weight_dense", 1.0),
                 weight_sparse=fusion_cfg.get("weight_sparse", 1.0),
             )
+        reranker_model = os.environ.get(
+            "RECIPE_RAG_RERANKER_MODEL", hybrid_cfg["reranker"]["model_id"]
+        )
         self.reranker = CrossEncoderReranker(
-            model_id=hybrid_cfg["reranker"]["model_id"],
+            model_id=reranker_model,
             max_length=hybrid_cfg["reranker"]["max_length"],
             batch_size=hybrid_cfg["reranker"].get("batch_size", 32),
         )
+        logger.info("reranker model=%s", reranker_model)
         self._rerank_top_n = hybrid_cfg["reranker"]["top_n"]
         self._final_top_k = hybrid_cfg["prompt"]["final_top_k"]
 

@@ -1,3 +1,6 @@
+import logging
+import os
+
 from ..domain.types import RetrievalResult
 from .retriever import Retriever
 from ..build.encoder import Encoder
@@ -6,6 +9,8 @@ from .prompt_builder import PromptBuilder
 from .generator import Generator
 from transformers import AutoTokenizer
 from ..snapshot import Snapshot
+
+logger = logging.getLogger(__name__)
 
 
 class DensePipeline:
@@ -22,8 +27,12 @@ class DensePipeline:
         # lets load_generator read generator config later
         self._snapshot = snapshot
 
+        encoder_model = os.environ.get(
+            "RECIPE_RAG_ENCODER_MODEL",
+            snapshot.base_config["encoder"]["model_id"],
+        )
         encoder = Encoder(
-            model_id=snapshot.base_config["encoder"]["model_id"],
+            model_id=encoder_model,
             batch_size=snapshot.base_config["encoder"]["batch_size"],
             normalize_embeddings=snapshot.base_config["encoder"]["normalize_embeddings"],
             query_max_seq_length=snapshot.base_config["encoder"].get(
@@ -48,6 +57,7 @@ class DensePipeline:
             indexer=indexer,
             top_k=snapshot.base_config["retriever"]["top_k"],
         )
+        logger.info("encoder model=%s", encoder_model)
 
         # load the tokenizer once and share it with both PromptBuilder
         self.tokenizer = AutoTokenizer.from_pretrained(

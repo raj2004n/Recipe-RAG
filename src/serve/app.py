@@ -1,4 +1,5 @@
 import logging
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -110,12 +111,29 @@ def _eager_load_models(pipeline: Any) -> None:
         _exit_2_on_failure("Failed to warm cross-encoder reranker", exc)
 
 
+def _log_cuda_peak() -> None:
+    """Log peak CUDA memory after the startup loads."""
+    try:
+        import torch
+    except Exception:
+        return
+    if not torch.cuda.is_available():
+        return
+    mib = 1024 * 1024
+    logger.info(
+        "lifespan: CUDA peak allocated=%d MiB reserved=%d MiB",
+        torch.cuda.max_memory_allocated() // mib,
+        torch.cuda.max_memory_reserved() // mib,
+    )
+
+
 def create_app() -> FastAPI:
     """Build the FastAPI app with lifespan-warm Pipeline and the route tables."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         logger.info("lifespan: starting Recipe-RAG service")
+        started = time.perf_counter()
 
         # 1. API keys - fail closed at startup if missing or malformed.
         try:
@@ -132,7 +150,9 @@ def create_app() -> FastAPI:
             _exit_2_on_failure("The UI forward key is not usable", exc)
 
         # 2. Load the promoted snapshot.
+        t0 = time.perf_counter()
         snapshot = _load_snapshot_or_exit()
+        logger.info("lifespan: snapshot load %.2fs", time.perf_counter() - t0)
         app.state.snapshot = snapshot
         logger.info(
             "lifespan: loaded snapshot strategy=%s dataset_key=%s",
@@ -141,13 +161,19 @@ def create_app() -> FastAPI:
         )
 
         # 3. Resolve recipes path for hybrid (None for dense).
+        t0 = time.perf_counter()
         recipes_path = _resolve_recipes_path_or_exit(snapshot)
+        logger.info("lifespan: dataset resolve %.2fs", time.perf_counter() - t0)
         if recipes_path is not None:
             logger.info("lifespan: resolved recipes path to %s", recipes_path)
 
         # 4. Construct + warm the Pipeline.
+        t0 = time.perf_counter()
         pipeline = _build_pipeline(snapshot, recipes_path)
+        logger.info("lifespan: pipeline construction %.2fs", time.perf_counter() - t0)
+        t0 = time.perf_counter()
         _eager_load_models(pipeline)
+        logger.info("lifespan: reranker warm %.2fs", time.perf_counter() - t0)
         app.state.pipeline = pipeline
         logger.info("lifespan: pipeline ready")
 
@@ -158,6 +184,8 @@ def create_app() -> FastAPI:
             transport=httpx.ASGITransport(app=app),
             base_url="http://ui-forward",
         )
+        logger.info("lifespan: startup total %.2fs", time.perf_counter() - started)
+        _log_cuda_peak()
 
         try:
             yield
