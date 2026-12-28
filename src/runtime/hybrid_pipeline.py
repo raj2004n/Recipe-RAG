@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import threading
 from pathlib import Path
 
 from ..build.encoder import Encoder
@@ -8,8 +9,7 @@ from ..build.indexer import Indexer
 from .retriever import Retriever
 from .bm25retriever import BM25Retriever
 from ..build.tokenizer import Tokenizer
-from ..domain.chunker import _format_whole_recipe
-from ..domain.types import FusedChunk, Recipe
+from ..domain.types import FusedChunk
 from .fuser import ChunkFuser
 from .reranker import CrossEncoderReranker
 from .prompt_builder import PromptBuilder
@@ -130,10 +130,9 @@ class HybridPipeline:
         self._rerank_text_by_recipe_id = (
             {
                 recipe_id: _rerank_text(
-                    recipe,
-                    self._description_by_recipe_id.get(recipe_id),
+                    self._description_by_recipe_id.get(recipe_id)
                 )
-                for recipe_id, recipe in self.recipes_by_id.items()
+                for recipe_id in self.recipes_by_id
             }
             if self.fusion_strategy == "union"
             else {}
@@ -151,22 +150,25 @@ class HybridPipeline:
         )
 
         self.generator: Generator | None = None
+        # Reentrant so query can hold it while load_generator re-enters it.
+        self._generation_lock = threading.RLock()
 
 
     def load_generator(self) -> Generator:
         """Lazy Generator, cached after first call."""
-        if self.generator is None:
-            gen_cfg = self._snapshot.base_config["generator"]
-            self.generator = Generator(
-                model_id=gen_cfg["model_id"],
-                max_input_tokens=gen_cfg["max_input_tokens"],
-                max_new_tokens=gen_cfg["max_new_tokens"],
-                truncation=gen_cfg["truncation"],
-                return_tensors=gen_cfg["return_tensors"],
-                adapter_path=gen_cfg["adapter_path"],
-                tokenizer=self.tokenizer,
-            )
-        return self.generator
+        with self._generation_lock:
+            if self.generator is None:
+                gen_cfg = self._snapshot.base_config["generator"]
+                self.generator = Generator(
+                    model_id=gen_cfg["model_id"],
+                    max_input_tokens=gen_cfg["max_input_tokens"],
+                    max_new_tokens=gen_cfg["max_new_tokens"],
+                    truncation=gen_cfg["truncation"],
+                    return_tensors=gen_cfg["return_tensors"],
+                    adapter_path=gen_cfg["adapter_path"],
+                    tokenizer=self.tokenizer,
+                )
+            return self.generator
 
 
     def query(self, query: str, k: int | None = None) -> dict:
@@ -206,7 +208,8 @@ class HybridPipeline:
             query=query,
             recipes=recipes,
         )
-        answer = self.load_generator().generate(system, user)
+        with self._generation_lock:
+            answer = self.load_generator().generate(system, user)
 
         return {
             "query": query,
@@ -329,7 +332,6 @@ def _load_descriptions(path: str | Path) -> dict[int, str]:
     return descriptions
 
 
-def _rerank_text(recipe: dict, description: str | None) -> str:
-    """The whole recipe with its description appended when it has one."""
-    text = _format_whole_recipe(Recipe(**recipe))
-    return f"{text}\n\n## Description\n{description}" if description else text
+def _rerank_text(description: str | None) -> str:
+    """The recipe's description, or an empty string when it has none."""
+    return description or ""
