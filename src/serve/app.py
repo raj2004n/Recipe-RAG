@@ -96,19 +96,29 @@ def _build_pipeline(snapshot, recipes_path: Path | None) -> Any:
 
 
 def _eager_load_models(pipeline: Any) -> None:
-    """Warm the cross-encoder reranker so the first user request does not
-    pay the cold-start tax. The generator stays lazy - its forward pass
-    needs VRAM headroom that some GPU classes (notably 6 GiB) cannot
-    satisfy with the cross-encoder already resident. Failures here are
-    fatal: the service refuses to start without a warm reranker, since
-    hybrid's main quality lift comes from reranking."""
+    """Warm the reranker and load the generator before the service serves requests."""
     reranker = getattr(pipeline, "reranker", None)
-    if reranker is None:
-        return
+    if reranker is not None:
+        t0 = time.perf_counter()
+        try:
+            reranker._ensure_model()
+        except Exception as exc:
+            _exit_2_on_failure("Failed to warm cross-encoder reranker", exc)
+        logger.info("lifespan: reranker warm %.2fs", time.perf_counter() - t0)
+
+    t0 = time.perf_counter()
     try:
-        reranker._ensure_model()
+        generator = pipeline.load_generator()
     except Exception as exc:
-        _exit_2_on_failure("Failed to warm cross-encoder reranker", exc)
+        _exit_2_on_failure("Failed to load generator", exc)
+    logger.info("lifespan: generator load %.2fs", time.perf_counter() - t0)
+
+    t0 = time.perf_counter()
+    try:
+        generator.warmup()
+    except Exception as exc:
+        _exit_2_on_failure("Failed to warm generator", exc)
+    logger.info("lifespan: generator warmup %.2fs", time.perf_counter() - t0)
 
 
 def _log_cuda_peak() -> None:
@@ -171,9 +181,7 @@ def create_app() -> FastAPI:
         t0 = time.perf_counter()
         pipeline = _build_pipeline(snapshot, recipes_path)
         logger.info("lifespan: pipeline construction %.2fs", time.perf_counter() - t0)
-        t0 = time.perf_counter()
         _eager_load_models(pipeline)
-        logger.info("lifespan: reranker warm %.2fs", time.perf_counter() - t0)
         app.state.pipeline = pipeline
         logger.info("lifespan: pipeline ready")
 
