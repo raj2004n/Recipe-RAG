@@ -1,4 +1,5 @@
 import logging
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -95,19 +96,45 @@ def _build_pipeline(snapshot, recipes_path: Path | None) -> Any:
 
 
 def _eager_load_models(pipeline: Any) -> None:
-    """Warm the cross-encoder reranker so the first user request does not
-    pay the cold-start tax. The generator stays lazy - its forward pass
-    needs VRAM headroom that some GPU classes (notably 6 GiB) cannot
-    satisfy with the cross-encoder already resident. Failures here are
-    fatal: the service refuses to start without a warm reranker, since
-    hybrid's main quality lift comes from reranking."""
+    """Warm the reranker and load the generator before the service serves requests."""
     reranker = getattr(pipeline, "reranker", None)
-    if reranker is None:
-        return
+    if reranker is not None:
+        t0 = time.perf_counter()
+        try:
+            reranker._ensure_model()
+        except Exception as exc:
+            _exit_2_on_failure("Failed to warm cross-encoder reranker", exc)
+        logger.info("lifespan: reranker warm %.2fs", time.perf_counter() - t0)
+
+    t0 = time.perf_counter()
     try:
-        reranker._ensure_model()
+        generator = pipeline.load_generator()
     except Exception as exc:
-        _exit_2_on_failure("Failed to warm cross-encoder reranker", exc)
+        _exit_2_on_failure("Failed to load generator", exc)
+    logger.info("lifespan: generator load %.2fs", time.perf_counter() - t0)
+
+    t0 = time.perf_counter()
+    try:
+        generator.warmup()
+    except Exception as exc:
+        _exit_2_on_failure("Failed to warm generator", exc)
+    logger.info("lifespan: generator warmup %.2fs", time.perf_counter() - t0)
+
+
+def _log_cuda_peak() -> None:
+    """Log peak CUDA memory after the startup loads."""
+    try:
+        import torch
+    except Exception:
+        return
+    if not torch.cuda.is_available():
+        return
+    mib = 1024 * 1024
+    logger.info(
+        "lifespan: CUDA peak allocated=%d MiB reserved=%d MiB",
+        torch.cuda.max_memory_allocated() // mib,
+        torch.cuda.max_memory_reserved() // mib,
+    )
 
 
 def create_app() -> FastAPI:
@@ -116,6 +143,7 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         logger.info("lifespan: starting Recipe-RAG service")
+        started = time.perf_counter()
 
         # 1. API keys - fail closed at startup if missing or malformed.
         try:
@@ -132,7 +160,9 @@ def create_app() -> FastAPI:
             _exit_2_on_failure("The UI forward key is not usable", exc)
 
         # 2. Load the promoted snapshot.
+        t0 = time.perf_counter()
         snapshot = _load_snapshot_or_exit()
+        logger.info("lifespan: snapshot load %.2fs", time.perf_counter() - t0)
         app.state.snapshot = snapshot
         logger.info(
             "lifespan: loaded snapshot strategy=%s dataset_key=%s",
@@ -141,12 +171,16 @@ def create_app() -> FastAPI:
         )
 
         # 3. Resolve recipes path for hybrid (None for dense).
+        t0 = time.perf_counter()
         recipes_path = _resolve_recipes_path_or_exit(snapshot)
+        logger.info("lifespan: dataset resolve %.2fs", time.perf_counter() - t0)
         if recipes_path is not None:
             logger.info("lifespan: resolved recipes path to %s", recipes_path)
 
         # 4. Construct + warm the Pipeline.
+        t0 = time.perf_counter()
         pipeline = _build_pipeline(snapshot, recipes_path)
+        logger.info("lifespan: pipeline construction %.2fs", time.perf_counter() - t0)
         _eager_load_models(pipeline)
         app.state.pipeline = pipeline
         logger.info("lifespan: pipeline ready")
@@ -158,6 +192,8 @@ def create_app() -> FastAPI:
             transport=httpx.ASGITransport(app=app),
             base_url="http://ui-forward",
         )
+        logger.info("lifespan: startup total %.2fs", time.perf_counter() - started)
+        _log_cuda_peak()
 
         try:
             yield

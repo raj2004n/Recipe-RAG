@@ -23,11 +23,11 @@ hybrid:
     weight_dense: 1.0
     weight_sparse: 1.0
   retrieval:
-    top_k_dense: 10
-    top_k_sparse: 10
+    top_k_dense: 6
+    top_k_sparse: 6
   reranker:
     model_id: BAAI/bge-reranker-v2-m3
-    max_length: 4000
+    max_length: 3000
     batch_size: 1
     top_n: 10
   prompt:

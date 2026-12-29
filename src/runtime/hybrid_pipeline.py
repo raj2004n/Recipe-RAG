@@ -1,4 +1,7 @@
 import json
+import logging
+import os
+import threading
 from pathlib import Path
 
 from ..build.encoder import Encoder
@@ -6,14 +9,15 @@ from ..build.indexer import Indexer
 from .retriever import Retriever
 from .bm25retriever import BM25Retriever
 from ..build.tokenizer import Tokenizer
-from ..domain.chunker import _format_whole_recipe
-from ..domain.types import FusedChunk, Recipe
+from ..domain.types import FusedChunk
 from .fuser import ChunkFuser
 from .reranker import CrossEncoderReranker
 from .prompt_builder import PromptBuilder
 from .generator import Generator
 from transformers import AutoTokenizer
 from ..snapshot import Snapshot
+
+logger = logging.getLogger(__name__)
 
 
 class HybridPipeline:
@@ -43,8 +47,11 @@ class HybridPipeline:
         hybrid_cfg = cfg["hybrid"]
 
         # dense retriever
+        encoder_model = os.environ.get(
+            "RECIPE_RAG_ENCODER_MODEL", cfg["encoder"]["model_id"]
+        )
         encoder = Encoder(
-            model_id=cfg["encoder"]["model_id"],
+            model_id=encoder_model,
             batch_size=cfg["encoder"]["batch_size"],
             normalize_embeddings=cfg["encoder"]["normalize_embeddings"],
             query_max_seq_length=cfg["encoder"].get("query_max_seq_length"),
@@ -64,6 +71,7 @@ class HybridPipeline:
             indexer=indexer,
             top_k=hybrid_cfg["retrieval"]["top_k_dense"],
         )
+        logger.info("encoder model=%s", encoder_model)
 
         # sparse retriever
         if not snapshot.bm25_indexed_chunk_sets:
@@ -91,11 +99,15 @@ class HybridPipeline:
                 weight_dense=fusion_cfg.get("weight_dense", 1.0),
                 weight_sparse=fusion_cfg.get("weight_sparse", 1.0),
             )
+        reranker_model = os.environ.get(
+            "RECIPE_RAG_RERANKER_MODEL", hybrid_cfg["reranker"]["model_id"]
+        )
         self.reranker = CrossEncoderReranker(
-            model_id=hybrid_cfg["reranker"]["model_id"],
+            model_id=reranker_model,
             max_length=hybrid_cfg["reranker"]["max_length"],
             batch_size=hybrid_cfg["reranker"].get("batch_size", 32),
         )
+        logger.info("reranker model=%s", reranker_model)
         self._rerank_top_n = hybrid_cfg["reranker"]["top_n"]
         self._final_top_k = hybrid_cfg["prompt"]["final_top_k"]
 
@@ -118,10 +130,9 @@ class HybridPipeline:
         self._rerank_text_by_recipe_id = (
             {
                 recipe_id: _rerank_text(
-                    recipe,
-                    self._description_by_recipe_id.get(recipe_id),
+                    self._description_by_recipe_id.get(recipe_id)
                 )
-                for recipe_id, recipe in self.recipes_by_id.items()
+                for recipe_id in self.recipes_by_id
             }
             if self.fusion_strategy == "union"
             else {}
@@ -139,22 +150,25 @@ class HybridPipeline:
         )
 
         self.generator: Generator | None = None
+        # Reentrant so query can hold it while load_generator re-enters it.
+        self._generation_lock = threading.RLock()
 
 
     def load_generator(self) -> Generator:
         """Lazy Generator, cached after first call."""
-        if self.generator is None:
-            gen_cfg = self._snapshot.base_config["generator"]
-            self.generator = Generator(
-                model_id=gen_cfg["model_id"],
-                max_input_tokens=gen_cfg["max_input_tokens"],
-                max_new_tokens=gen_cfg["max_new_tokens"],
-                truncation=gen_cfg["truncation"],
-                return_tensors=gen_cfg["return_tensors"],
-                adapter_path=gen_cfg["adapter_path"],
-                tokenizer=self.tokenizer,
-            )
-        return self.generator
+        with self._generation_lock:
+            if self.generator is None:
+                gen_cfg = self._snapshot.base_config["generator"]
+                self.generator = Generator(
+                    model_id=gen_cfg["model_id"],
+                    max_input_tokens=gen_cfg["max_input_tokens"],
+                    max_new_tokens=gen_cfg["max_new_tokens"],
+                    truncation=gen_cfg["truncation"],
+                    return_tensors=gen_cfg["return_tensors"],
+                    adapter_path=gen_cfg["adapter_path"],
+                    tokenizer=self.tokenizer,
+                )
+            return self.generator
 
 
     def query(self, query: str, k: int | None = None) -> dict:
@@ -194,7 +208,8 @@ class HybridPipeline:
             query=query,
             recipes=recipes,
         )
-        answer = self.load_generator().generate(system, user)
+        with self._generation_lock:
+            answer = self.load_generator().generate(system, user)
 
         return {
             "query": query,
@@ -317,7 +332,6 @@ def _load_descriptions(path: str | Path) -> dict[int, str]:
     return descriptions
 
 
-def _rerank_text(recipe: dict, description: str | None) -> str:
-    """The whole recipe with its description appended when it has one."""
-    text = _format_whole_recipe(Recipe(**recipe))
-    return f"{text}\n\n## Description\n{description}" if description else text
+def _rerank_text(description: str | None) -> str:
+    """The recipe's description, or an empty string when it has none."""
+    return description or ""

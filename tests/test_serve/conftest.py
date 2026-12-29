@@ -55,20 +55,29 @@ class StubSnapshot:
         self.bm25_indexed_chunk_sets: list = []
 
 
+class _StubGenerator:
+    """The generator surface the lifespan warms."""
+
+    def warmup(self) -> None:
+        pass
+
+
 class StubPipeline:
     """Stand-in for DensePipeline / HybridPipeline.
 
-    Stores query calls so tests can assert on them. `load_generator` and
-    `close` are no-ops so the lifespan completes without error.
+    Stores query calls so tests can assert on them. The generator has a
+    no-op warmup and `close` is a no-op so the lifespan completes without
+    loading real models.
     """
 
     def __init__(self, snapshot: Any, **kwargs):
         self._snapshot = snapshot
         self.query_calls: list[dict] = []
         self.closed = False
+        self._generator = _StubGenerator()
 
     def load_generator(self):
-        return None
+        return self._generator
 
     def close(self):
         self.closed = True

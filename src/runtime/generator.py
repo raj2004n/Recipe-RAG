@@ -54,7 +54,28 @@ class Generator:
                 self.model,
                 adapter_path
             )
-        
+            # Fold the adapter into the base weights so decode steps run without the low-rank branch.
+            self.model = self.model.merge_and_unload(safe_merge=True)
+        self.model.eval()
+
+    def warmup(self) -> None:
+        """Run one token through the model to initialize inference kernels."""
+        text = self.tokenizer.apply_chat_template(
+            [{"role": "user", "content": "Say ok."}],
+            tokenize=False,
+            add_generation_prompt=True,
+        )
+        model_inputs = self.tokenizer(
+            [text],
+            return_tensors=self.return_tensors,
+        ).to(self.model.device)
+        with torch.inference_mode():
+            self.model.generate(
+                **model_inputs,
+                max_new_tokens=1,
+                do_sample=False,
+            )
+
     def generate(self, system: str, user: str) -> str:
         """Generate a response from a (system, user) prompt pair"""
         messages = []
