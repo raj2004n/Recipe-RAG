@@ -54,7 +54,10 @@ class Generator:
                 self.model,
                 adapter_path
             )
-        
+            # Fold the adapter into the base weights so decode steps run without the low-rank branch.
+            self.model = self.model.merge_and_unload(safe_merge=True)
+        self.model.eval()
+
     def warmup(self) -> None:
         """Run one token through the model to initialize inference kernels."""
         text = self.tokenizer.apply_chat_template(
