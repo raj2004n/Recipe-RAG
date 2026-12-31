@@ -229,7 +229,7 @@ def parse_answer(source: str) -> ParsedAnswer:
         if index == title_index:
             continue
 
-        if in_description:
+        if in_description and index > title_index:
             if _is_description(line):
                 description.append(_plain(line))
                 continue
