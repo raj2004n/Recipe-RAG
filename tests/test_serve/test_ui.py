@@ -62,7 +62,8 @@ def test_the_page_takes_no_class_name_daisyui_already_defines():
 
     intended = {
         "btn", "btn-primary", "btn-lg", "btn-sm", "btn-ghost", "btn-outline",
-        "badge", "badge-sm", "textarea", "kbd", "kbd-sm",
+        "badge", "badge-sm", "badge-soft", "badge-primary", "textarea", "kbd",
+        "kbd-sm",
     }
 
     daisyui = (STATIC_DIR / "vendor" / "daisyui.css").read_text()

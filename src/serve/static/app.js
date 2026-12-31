@@ -9,12 +9,12 @@ const byId = (id) => document.getElementById(id);
 const el = {
   form: byId("form"),
   prompt: byId("prompt"),
-  submit: byId("submit"),
   fieldError: byId("field-error"),
   shutdown: byId("shutdown"),
   about: byId("about"),
   aboutBody: byId("about-body"),
   result: byId("result"),
+  askedQuery: byId("asked-query"),
   loading: byId("loading-panel"),
   recipePanel: byId("recipe-panel"),
   recipeTitle: byId("recipe-title"),
@@ -150,7 +150,7 @@ async function loadBuildInfo() {
 
 function badge(text) {
   const pill = document.createElement("li");
-  pill.className = "badge badge-sm";
+  pill.className = "badge badge-sm badge-soft badge-primary";
   pill.textContent = text;
   return pill;
 }
@@ -278,15 +278,7 @@ function showFailure(code) {
 
 function setBusy(busy) {
   inFlight = busy;
-  el.submit.textContent = busy ? "Writing the recipe..." : "Generate recipe";
   el.form.setAttribute("aria-busy", String(busy));
-  syncSubmitState();
-}
-
-/* The button is disabled while the prompt is empty, which is what keeps most
-   people from ever meeting the 422 the API answers for an empty query. */
-function syncSubmitState() {
-  el.submit.disabled = inFlight || el.prompt.value.trim() === "";
 }
 
 /* Move the view to the answer as it arrives. The answer sits at the top of
@@ -301,6 +293,7 @@ async function generate(query) {
   if (inFlight) return;
   lastQuery = query;
 
+  el.askedQuery.textContent = query;
   el.result.hidden = false;
   el.loading.hidden = false;
   el.recipePanel.hidden = true;
@@ -360,13 +353,11 @@ el.prompt.addEventListener("keydown", (event) => {
 
 el.prompt.addEventListener("input", () => {
   el.fieldError.hidden = true;
-  syncSubmitState();
 });
 
 for (const example of document.querySelectorAll(".example")) {
   example.addEventListener("click", () => {
     el.prompt.value = example.textContent.trim();
-    syncSubmitState();
     el.form.requestSubmit();
   });
 }
@@ -409,9 +400,7 @@ el.copy.addEventListener("click", async () => {
 const requested = new URLSearchParams(window.location.search).get("q");
 if (requested && requested.trim()) {
   el.prompt.value = requested.trim();
-  syncSubmitState();
   generate(requested.trim());
 }
 
-syncSubmitState();
 loadBuildInfo();

@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="en" data-theme="caramellatte">
+<html lang="en" data-theme="ramsey">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>RecipeRAG</title>
+    <link rel="icon" type="image/png" href="/static/img/favicon.png" />
     <script>
       /* Which of the two pages this document draws: the response page when
          the URL carries a query, the entry page otherwise. Set before the
@@ -21,32 +22,38 @@
   <body>
     <header class="app-bar">
       <div class="bar-inner">
-        <span class="brand">RecipeRAG</span>
+        <span class="brand">
+          <img
+            class="brand-mark"
+            src="/static/img/ramsay-head.webp"
+            alt=""
+          />
+          Chef Raj
+          <span class="brand-tag">recipe engine</span>
+        </span>
         <div class="bar-status">
-          <a class="btn btn-ghost btn-sm new-query" id="new-query" href="/">
-            New query
-          </a>
-          <button class="btn btn-ghost btn-sm" id="shutdown" type="button">
-            Stop service
-          </button>
           <details class="about" id="about" hidden>
             <summary class="about-summary">About this build</summary>
             <div class="about-panel" id="about-body"></div>
           </details>
+          <button class="btn btn-ghost btn-sm" id="shutdown" type="button">
+            Stop service
+          </button>
         </div>
       </div>
     </header>
 
     <main class="shell">
       <section class="entry">
-        <h1 class="entry-title">What do you want to make?</h1>
+        <p class="eyebrow">Ask the chef</p>
+        <h1 class="entry-title">What are we cooking?</h1>
         <p class="entry-sub">
           Describe a dish, a craving, or the ingredients sitting in your fridge.
           You will get one complete recipe back.
         </p>
 
         <form class="form" id="form" novalidate>
-          <label class="sr-only" for="prompt">What do you want to make?</label>
+          <label class="sr-only" for="prompt">What are we cooking?</label>
           <textarea
             class="textarea prompt"
             id="prompt"
@@ -57,12 +64,21 @@
             Write what you want to make, even a few words is enough.
           </p>
           <div class="form-actions">
-            <button class="btn btn-primary btn-lg" id="submit" type="submit">
-              Generate recipe
+            <button class="btn btn-primary generate" type="submit">
+              Generate
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M4 12h15"></path>
+                <path d="m13 6 6 6-6 6"></path>
+              </svg>
             </button>
-            <span class="hint">
-              Press <kbd class="kbd kbd-sm">Enter</kbd> to generate
-            </span>
           </div>
         </form>
 
@@ -86,10 +102,24 @@
       </section>
 
       <section class="result" id="result" hidden aria-label="The recipe you asked for">
+        <p class="asked">
+          <img
+            class="asked-mark"
+            src="/static/img/ramsay-head.webp"
+            alt=""
+          />
+          <span>You asked ·</span>
+          <b id="asked-query"></b>
+        </p>
+
         <div class="panel panel-loading" id="loading-panel" hidden>
           <div class="loading-row">
-            <span class="spinner" aria-hidden="true"></span>
-            <span>Writing the recipe...</span>
+            <img
+              class="loader-head"
+              src="/static/img/ramsay-head.webp"
+              alt=""
+            />
+            <span class="loading-text">The chef is plating your recipe...</span>
           </div>
           <div class="skeleton-lines" aria-hidden="true">
             <span></span><span></span><span></span><span></span>
@@ -123,12 +153,18 @@
         </div>
 
         <div class="result-actions" id="result-actions" hidden>
-          <button class="btn btn-outline btn-sm" id="copy" type="button">
+          <a class="btn btn-ghost btn-sm" href="/">New query</a>
+          <button class="btn btn-primary btn-sm" id="copy" type="button">
             Copy recipe
           </button>
         </div>
 
         <div class="panel panel-failure" id="failure-panel" hidden>
+          <img
+            class="failure-mark"
+            src="/static/img/ramsay-head.webp"
+            alt=""
+          />
           <h2 class="failure-title" id="failure-title"></h2>
           <p class="failure-body" id="failure-body"></p>
           <p class="failure-code"><code id="failure-code"></code></p>
