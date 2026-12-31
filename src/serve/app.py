@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -231,6 +231,19 @@ def create_app() -> FastAPI:
         StaticFiles(directory=STATIC_DIR),
         name="static",
     )
+
+    # A browser can keep an old script across a restart, and an old app.js
+    # against new markup is a page that throws. The page and the files under
+    # /static revalidate instead, which an unchanged file answers with a 304.
+    @app.middleware("http")
+    async def revalidate_page_and_assets(request: Request, call_next):
+        """Make the page and its static assets revalidate on every load."""
+        response = await call_next(request)
+        path = request.url.path
+        if path == "/" or path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     return app
 
 

@@ -23,6 +23,17 @@ async def test_static_assets_are_served_without_a_key(client):
     assert "<html" in r.text
 
 
+async def test_the_page_and_its_assets_revalidate_on_every_load(client):
+    """A browser that keeps an old script while the markup changes runs a
+    page that no longer matches it, so both revalidate rather than being
+    reused."""
+    async with client as c:
+        page = await c.get("/")
+        asset = await c.get("/static/app.js")
+    assert page.headers["cache-control"] == "no-cache"
+    assert asset.headers["cache-control"] == "no-cache"
+
+
 async def test_every_asset_the_page_references_is_served(client):
     """The page styles and scripts itself from its own origin with no CDN and
     no fallback, so a reference that does not resolve is an unstyled page."""
