@@ -4,6 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>RecipeRAG</title>
+    <script>
+      /* Which of the two pages this document draws: the response page when
+         the URL carries a query, the entry page otherwise. Set before the
+         body parses so neither page paints and is then replaced. */
+      document.documentElement.dataset.view = (() => {
+        const query = new URLSearchParams(window.location.search).get("q");
+        return query && query.trim() ? "response" : "entry";
+      })();
+    </script>
     <link rel="stylesheet" href="/static/vendor/daisyui.css" />
     <link rel="stylesheet" href="/static/vendor/daisyui-themes.css" />
     <link rel="stylesheet" href="/static/app.css" />
@@ -14,10 +23,9 @@
       <div class="bar-inner">
         <span class="brand">RecipeRAG</span>
         <div class="bar-status">
-          <span class="badge badge-sm chip" id="chip" data-state="checking">
-            <span class="chip-dot" aria-hidden="true"></span>
-            <span id="chip-text">checking service</span>
-          </span>
+          <a class="btn btn-ghost btn-sm new-query" id="new-query" href="/">
+            New query
+          </a>
           <button class="btn btn-ghost btn-sm" id="shutdown" type="button">
             Stop service
           </button>
@@ -75,21 +83,23 @@
             </button>
           </div>
         </div>
-
-        <p class="expectation">
-          Every recipe is newly written from a corpus of crawled recipes: the
-          system adapts and combines them rather than returning one page
-          verbatim. Amounts are a starting point, so taste as you go.
-        </p>
       </section>
 
       <section class="result" id="result" hidden aria-label="The recipe you asked for">
-        <p class="echo" id="echo"></p>
+        <div class="panel panel-loading" id="loading-panel" hidden>
+          <div class="loading-row">
+            <span class="spinner" aria-hidden="true"></span>
+            <span>Writing the recipe...</span>
+          </div>
+          <div class="skeleton-lines" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+          </div>
+        </div>
 
         <div class="panel" id="recipe-panel" hidden>
           <h2 class="recipe-title" id="recipe-title"></h2>
+          <p class="recipe-intro" id="recipe-intro" hidden></p>
           <ul class="recipe-meta" id="recipe-meta"></ul>
-          <p class="provenance" id="provenance" hidden></p>
 
           <section class="recipe-section" id="ingredients-block" hidden>
             <h3 class="section-title">Ingredients</h3>
@@ -105,11 +115,6 @@
             <h3 class="section-title">Notes</h3>
             <ul class="notes" id="notes"></ul>
           </section>
-
-          <p class="notice notice-aside" id="remainder-notice" hidden>
-            The model also wrote
-          </p>
-          <p class="remainder" id="remainder" hidden></p>
         </div>
 
         <div class="panel" id="answer-panel" hidden>
@@ -118,10 +123,6 @@
         </div>
 
         <div class="result-actions" id="result-actions" hidden>
-          <button class="btn btn-primary btn-sm" id="another" type="button">
-            Generate another
-          </button>
-          <span class="hint">A different recipe, not a variation of this one.</span>
           <button class="btn btn-outline btn-sm" id="copy" type="button">
             Copy recipe
           </button>

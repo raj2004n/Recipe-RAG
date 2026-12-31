@@ -93,6 +93,7 @@ async def test_ui_query_answers_without_a_key(client):
     assert payload["answer"] == "stub answer for: what can I make with chicken?"
     assert payload["recipe"] == {
         "title": "",
+        "description": "",
         "meta": [],
         "ingredients": [],
         "steps": [],

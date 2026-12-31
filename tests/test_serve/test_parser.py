@@ -73,7 +73,7 @@ def words(text: str) -> set[str]:
 
 def parsed_text(parsed: dict) -> str:
     """Every string a parse produced, as one block of text."""
-    parts = [parsed["title"]]
+    parts = [parsed["title"], parsed["description"]]
     parts += [
         f"{fact['label']} {fact['value']}" for fact in parsed["meta"]
     ]
@@ -377,6 +377,7 @@ def test_an_answer_with_no_sections_comes_back_whole():
     assert not answer.parsed
     assert answer.as_dict() == {
         "title": "",
+        "description": "",
         "meta": [],
         "ingredients": [],
         "steps": [],

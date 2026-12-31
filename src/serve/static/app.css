@@ -45,8 +45,8 @@ body {
 
 /* ── app bar ─────────────────────────────────────────────────────────── */
 
-/* Held at the top: the status chip and the build facts are what make a dead
-   snapshot legible, and a long answer would otherwise scroll both away. */
+/* Held at the top: the build facts are what make a dead snapshot legible,
+   and a long answer would otherwise scroll them away. */
 .app-bar {
   position: sticky;
   top: 0;
@@ -139,36 +139,6 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* The chip is a courtesy reading of /ui/health, not a gate: the prompt stays
-   usable while it reports anything at all. */
-.chip {
-  gap: 0.4rem;
-  border-color: transparent;
-}
-
-.chip-dot {
-  display: inline-block;
-  inline-size: 0.5rem;
-  block-size: 0.5rem;
-  border-radius: 999px;
-  background-color: currentColor;
-}
-
-.chip[data-state="checking"] {
-  background-color: var(--color-base-300);
-  color: var(--color-base-content);
-}
-
-.chip[data-state="ok"] {
-  background-color: var(--color-success);
-  color: var(--color-success-content);
-}
-
-.chip[data-state="down"] {
-  background-color: var(--color-error);
-  color: var(--color-error-content);
-}
-
 /* ── the page column ─────────────────────────────────────────────────── */
 
 .shell {
@@ -177,14 +147,53 @@ body {
   padding: 0 1rem 4rem;
 }
 
+/* ── the two pages ───────────────────────────────────────────────────── */
+
+/* The document draws one page at a time: the entry page at /, the response
+   page when the URL carries a query. The view is set before the body paints,
+   so neither page flashes in place of the other. */
+html[data-view="response"] .entry {
+  display: none;
+}
+
+/* The entry page owns the whole height under the app bar, so the shell does
+   not reserve scroll room beneath it. */
+html[data-view="entry"] .shell {
+  padding-bottom: 0;
+}
+
+html[data-view="response"] .result {
+  margin-top: 1.5rem;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* The way back to the entry page, and only on the response page, where the
+   entry form is not on screen. */
+.new-query {
+  display: none;
+}
+
+html[data-view="response"] .new-query {
+  display: inline-flex;
+}
+
 /* ── entry ───────────────────────────────────────────────────────────── */
 
 /* Named .entry rather than .hero on purpose: DaisyUI defines .hero as a grid
    that stacks its direct children in a single cell, so reusing that name lays
    the whole screen out on top of itself. Nothing here may take a class name
    DaisyUI already defines; tests/test_serve/test_ui.py checks that. */
+/* The entry page fills the height under the app bar and centres its content
+   there as one packed stack, so the composition sits on the middle of the
+   screen at any size. The safe keyword keeps the top reachable when the
+   stack is taller than the viewport. */
 .entry {
-  padding: 3rem 0 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  justify-content: safe center;
+  min-height: calc(100dvh - 4rem);
   text-align: center;
 }
 
@@ -197,14 +206,14 @@ body {
 
 .entry-sub {
   max-width: 32rem;
-  margin: 0.6rem auto 0;
+  margin: 0.4rem auto 0;
   font-size: 0.925rem;
   line-height: 1.6;
   color: var(--muted);
 }
 
 .form {
-  margin-top: 1.5rem;
+  margin-top: 1rem;
   text-align: left;
 }
 
@@ -236,7 +245,7 @@ body {
 }
 
 .examples {
-  margin-top: 1.75rem;
+  margin-top: 1rem;
 }
 
 .examples-label {
@@ -259,17 +268,6 @@ body {
   border: 1px solid var(--color-base-300);
 }
 
-.expectation {
-  max-width: 34rem;
-  margin: 1.75rem auto 0;
-  padding-top: 0.9rem;
-  border-top: 1px solid var(--color-base-300);
-  font-size: 0.8rem;
-  line-height: 1.65;
-  color: var(--muted);
-  text-align: left;
-}
-
 /* ── result ──────────────────────────────────────────────────────────── */
 
 .result {
@@ -282,9 +280,73 @@ body {
   scroll-margin-top: 3.5rem;
 }
 
-.echo {
-  font-size: 0.8rem;
-  color: var(--faint);
+/* ── loading ─────────────────────────────────────────────────────────── */
+
+/* The response page opens in this state while the request it fires on load
+   is still in flight. */
+.panel-loading {
+  margin-top: 1.25rem;
+}
+
+.loading-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.spinner {
+  inline-size: 1rem;
+  block-size: 1rem;
+  border: 2px solid var(--color-base-300);
+  border-top-color: var(--color-primary);
+  border-radius: 999px;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.skeleton-lines {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1.1rem;
+}
+
+.skeleton-lines span {
+  block-size: 0.55rem;
+  border-radius: 4px;
+  background-color: color-mix(
+    in oklab,
+    var(--color-base-content) 10%,
+    transparent
+  );
+}
+
+.skeleton-lines span:nth-child(1) {
+  inline-size: 60%;
+}
+
+.skeleton-lines span:nth-child(2) {
+  inline-size: 100%;
+}
+
+.skeleton-lines span:nth-child(3) {
+  inline-size: 92%;
+}
+
+.skeleton-lines span:nth-child(4) {
+  inline-size: 75%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2s;
+  }
 }
 
 .panel {
@@ -321,9 +383,18 @@ body {
   letter-spacing: -0.01em;
 }
 
+/* The model's own sentence or two about the dish, set under the name and
+   quieter than it, so the recipe itself still opens the page. */
+.recipe-intro {
+  max-width: 40rem;
+  margin-top: 0.5rem;
+  font-size: 0.95rem;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
 /* What the recipe yields and how long it takes, which is what a cook reads
-   before anything else. The row always holds the freshness pill, so it never
-   renders as a gap when the answer states no facts at all. */
+   before anything else. */
 .recipe-meta {
   display: flex;
   flex-wrap: wrap;
@@ -331,23 +402,6 @@ body {
   margin: 0.7rem 0 0;
   padding: 0;
   list-style: none;
-}
-
-/* The freshness note sits in the badge row but is not one of the badges: it
-   says nothing about the dish. */
-.fresh {
-  align-self: center;
-  font-size: 0.72rem;
-  color: var(--faint);
-}
-
-/* The one line on the page the model did not write: which snapshot answered,
-   and which model wrote it. */
-.provenance {
-  margin-top: 0.6rem;
-  font-size: 0.72rem;
-  line-height: 1.55;
-  color: var(--faint);
 }
 
 .recipe-section {
@@ -448,27 +502,12 @@ body {
   color: var(--muted);
 }
 
-.notice-aside {
-  margin-top: 2rem;
-}
-
-/* Whatever the parse could not place, kept as one plain block so that a
-   section this build does not recognise costs layout and never text. */
-.remainder {
-  margin-top: 0.5rem;
-  font-size: 0.9rem;
-  line-height: 1.65;
-  color: var(--muted);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 /* ── the action rail ─────────────────────────────────────────────────── */
 
 /* Held at the foot of the viewport while the recipe scrolls past it. A
-   recorded answer can run to three courses and 22 steps, and the two actions
-   that are the only way a recipe leaves the screen are no use at the bottom
-   of that. */
+   recorded answer can run to three courses and 22 steps, and an action that
+   is the only way a recipe leaves the screen is no use at the bottom of
+   that. */
 .result-actions {
   position: sticky;
   bottom: 0;

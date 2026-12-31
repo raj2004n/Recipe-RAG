@@ -1,6 +1,5 @@
-/* The page's whole behaviour: read the service status and the build facts
-   once, submit a query, draw whatever came back, and start a query named in
-   the URL.
+/* The page's whole behaviour: read the build facts once, submit a query,
+   draw whatever came back, and start a query named in the URL.
 
    The answer is written into the page as text and never as markup, so a model
    that emits HTML-ish prose cannot put anything into the document. */
@@ -12,29 +11,24 @@ const el = {
   prompt: byId("prompt"),
   submit: byId("submit"),
   fieldError: byId("field-error"),
-  chip: byId("chip"),
-  chipText: byId("chip-text"),
   shutdown: byId("shutdown"),
   about: byId("about"),
   aboutBody: byId("about-body"),
   result: byId("result"),
-  echo: byId("echo"),
+  loading: byId("loading-panel"),
   recipePanel: byId("recipe-panel"),
   recipeTitle: byId("recipe-title"),
+  recipeIntro: byId("recipe-intro"),
   recipeMeta: byId("recipe-meta"),
-  provenance: byId("provenance"),
   ingredientsBlock: byId("ingredients-block"),
   ingredients: byId("ingredients"),
   stepsBlock: byId("steps-block"),
   steps: byId("steps"),
   notesBlock: byId("notes-block"),
   notes: byId("notes"),
-  remainderNotice: byId("remainder-notice"),
-  remainder: byId("remainder"),
   answerPanel: byId("answer-panel"),
   answer: byId("answer"),
   actions: byId("result-actions"),
-  another: byId("another"),
   copy: byId("copy"),
   failurePanel: byId("failure-panel"),
   failureTitle: byId("failure-title"),
@@ -48,8 +42,8 @@ let inFlight = false;
 /* What "Copy recipe" copies, which is the clean text of whatever the page is
    showing: the laid-out recipe, or the model's own words when nothing parsed. */
 let copyText = "";
-/* /ui/info, read once. Both the provenance line and the about panel are
-   built from it, and neither is shown until it arrives. */
+/* /ui/info, read once. The about panel is built from it and is not shown
+   until the facts arrive. */
 let buildInfo = null;
 
 /* Copy for the failures /ui/query can come back with, plus the two the page
@@ -96,24 +90,6 @@ function codeFrom(body, fallback) {
   return fallback;
 }
 
-/* ── the status chip ─────────────────────────────────────────────────── */
-
-function setChip(state, text) {
-  el.chip.dataset.state = state;
-  el.chipText.textContent = text;
-}
-
-async function checkService() {
-  try {
-    const response = await fetch("/ui/health");
-    const body = await response.json().catch(() => null);
-    const healthy = response.ok && body && body.status === "ok";
-    setChip(healthy ? "ok" : "down", healthy ? "service ok" : "service not ready");
-  } catch (error) {
-    setChip("down", "service unreachable");
-  }
-}
-
 /* ── the build the page is talking to ────────────────────────────────── */
 
 function aboutRow(term, value) {
@@ -136,24 +112,12 @@ function aboutGroup(heading) {
   return group;
 }
 
-/* The provenance line and the about panel, both from /info. Neither is drawn
-   until the facts arrive: a line of punctuation under a recipe would be worse
-   than no line at all. */
+/* The about panel, built from /info and left hidden until the facts arrive. */
 function applyBuildInfo() {
   if (!buildInfo || !buildInfo.snapshot) return;
   const snapshot = buildInfo.snapshot;
   const models = buildInfo.models || {};
   const chunks = buildInfo.chunk_sets || {};
-
-  el.provenance.textContent = [
-    "Snapshot " + snapshot.created_at,
-    snapshot.retrieval_strategy + " retrieval",
-    snapshot.dataset_key,
-    models.generator,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  el.provenance.hidden = false;
 
   el.aboutBody.replaceChildren(
     aboutGroup("snapshot"),
@@ -177,8 +141,8 @@ async function loadBuildInfo() {
     buildInfo = await response.json();
     applyBuildInfo();
   } catch (error) {
-    /* The provenance line and the about panel are the only things fed from
-       here, so a failure leaves the page whole and just quieter. */
+    /* The about panel is the only thing fed from here, so a failure leaves
+       the page whole and just quieter. */
   }
 }
 
@@ -189,15 +153,6 @@ function badge(text) {
   pill.className = "badge badge-sm";
   pill.textContent = text;
   return pill;
-}
-
-/* Says nothing about the dish, only that this reply just arrived, so it is
-   set quieter than the facts beside it rather than as one of them. */
-function freshNote() {
-  const note = document.createElement("li");
-  note.className = "fresh";
-  note.textContent = "generated just now";
-  return note;
 }
 
 function ingredientEntry(entry) {
@@ -243,9 +198,11 @@ function renderRecipe(recipe) {
   el.recipeTitle.textContent = recipe.title || "";
   el.recipeTitle.hidden = !recipe.title;
 
+  el.recipeIntro.textContent = recipe.description || "";
+  el.recipeIntro.hidden = !recipe.description;
+
   el.recipeMeta.replaceChildren(
     ...recipe.meta.map((fact) => badge(fact.label + ": " + fact.value)),
-    freshNote(),
   );
 
   el.ingredients.replaceChildren(...recipe.ingredients.map(ingredientEntry));
@@ -256,10 +213,6 @@ function renderRecipe(recipe) {
 
   el.notes.replaceChildren(...recipe.notes.map(noteEntry));
   el.notesBlock.hidden = recipe.notes.length === 0;
-
-  el.remainder.textContent = recipe.remainder || "";
-  el.remainder.hidden = !recipe.remainder;
-  el.remainderNotice.hidden = !recipe.remainder;
 
   el.recipePanel.hidden = false;
   el.answerPanel.hidden = true;
@@ -273,8 +226,10 @@ function renderRecipe(recipe) {
 function recipeToText(recipe) {
   const blocks = [];
 
+  if (recipe.title) blocks.push(recipe.title);
+  if (recipe.description) blocks.push(recipe.description);
+
   const facts = recipe.meta.map((fact) => fact.label + ": " + fact.value);
-  if (recipe.title) facts.unshift(recipe.title);
   if (facts.length) blocks.push(facts.join("\n"));
 
   const ingredients = recipe.ingredients.map((entry) =>
@@ -297,7 +252,6 @@ function recipeToText(recipe) {
   if (recipe.notes.length) {
     blocks.push(["Notes", ...recipe.notes.map((note) => "- " + note)].join("\n"));
   }
-  if (recipe.remainder) blocks.push(recipe.remainder);
 
   return blocks.join("\n\n");
 }
@@ -335,9 +289,8 @@ function syncSubmitState() {
   el.submit.disabled = inFlight || el.prompt.value.trim() === "";
 }
 
-/* Move the view to the answer as it arrives. The entry screen stays where it
-   is, above, so a second question is one scroll away and nothing is hidden;
-   this only stops the answer landing below the fold. */
+/* Move the view to the answer as it arrives. The answer sits at the top of
+   the response page, so this only clears the sticky app bar. */
 function revealResult() {
   el.result.scrollIntoView({ block: "start" });
 }
@@ -348,8 +301,8 @@ async function generate(query) {
   if (inFlight) return;
   lastQuery = query;
 
-  el.echo.textContent = "You asked for: " + query;
   el.result.hidden = false;
+  el.loading.hidden = false;
   el.recipePanel.hidden = true;
   el.answerPanel.hidden = true;
   el.failurePanel.hidden = true;
@@ -379,6 +332,7 @@ async function generate(query) {
     showFailure("network_error");
   } finally {
     setBusy(false);
+    el.loading.hidden = true;
     revealResult();
   }
 }
@@ -394,7 +348,7 @@ el.form.addEventListener("submit", (event) => {
     return;
   }
   el.fieldError.hidden = true;
-  generate(query);
+  window.location.assign("/?q=" + encodeURIComponent(query));
 });
 
 el.prompt.addEventListener("keydown", (event) => {
@@ -430,21 +384,11 @@ el.shutdown.addEventListener("click", async () => {
   try {
     const response = await fetch("/ui/shutdown", { method: "POST" });
     if (!response.ok) throw new Error("shutdown refused");
-    setChip("down", "service stopped");
     el.shutdown.textContent = "Service stopped";
   } catch (error) {
     el.shutdown.disabled = false;
-    setChip("down", "could not stop service");
+    el.shutdown.textContent = "Could not stop service";
   }
-});
-
-/* The one action with a server cost, so it reloads into a fresh request for
-   the same query rather than patching the view: what comes back is another
-   recipe, not a variation of this one, and the URL stays honest about it. */
-el.another.addEventListener("click", () => {
-  const query = lastQuery || el.prompt.value.trim();
-  if (!query) return;
-  window.location.assign("/?q=" + encodeURIComponent(query));
 });
 
 el.copy.addEventListener("click", async () => {
@@ -460,15 +404,14 @@ el.copy.addEventListener("click", async () => {
   }, 1500);
 });
 
-/* A query in the URL runs on load, which is how "generate another" reloads
-   into a fresh request rather than patching the view in place. */
+/* The response page's request: the query in the URL is the whole of what it
+   needs, so loading the page twice asks the same question twice. */
 const requested = new URLSearchParams(window.location.search).get("q");
 if (requested && requested.trim()) {
   el.prompt.value = requested.trim();
   syncSubmitState();
-  el.form.requestSubmit();
+  generate(requested.trim());
 }
 
 syncSubmitState();
-checkService();
 loadBuildInfo();

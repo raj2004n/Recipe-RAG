@@ -22,6 +22,7 @@ META_LABELS = frozenset(
         "servings",
         "makes",
         "prep time",
+        "cook",
         "cook time",
         "chill time",
         "chilling time",
@@ -46,7 +47,7 @@ GROUP_MAX_WORDS = 8
 
 # The labels an answer names the dish with, lowercased, alongside a markdown
 # heading and a bare bold span.
-NAME_LABELS = frozenset({"recipe name", "name"})
+NAME_LABELS = frozenset({"recipe name", "name", "title"})
 
 _BULLET = re.compile(r"^[-*•]\s+")
 _LIST_NUMBER = re.compile(r"^\d+\s*[.)]\s*")
@@ -151,6 +152,7 @@ class ParsedAnswer:
     """What the result view draws. Every field may be empty."""
 
     title: str
+    description: str
     meta: tuple[MetaFact, ...]
     ingredients: tuple[Ingredient | IngredientGroup, ...]
     steps: tuple[str | StepGroup, ...]
@@ -194,6 +196,7 @@ class ParsedAnswer:
 
         return {
             "title": self.title,
+            "description": self.description,
             "meta": [
                 {"label": fact.label, "value": fact.value} for fact in self.meta
             ],
@@ -212,6 +215,9 @@ def parse_answer(source: str) -> ParsedAnswer:
 
     title, title_index = _find_title(lines)
 
+    description: list[str] = []
+    in_description = title_index is not None
+
     meta: list[MetaFact] = []
     ingredients: list[Ingredient | IngredientGroup] = []
     steps: list[str | StepGroup] = []
@@ -221,6 +227,18 @@ def parse_answer(source: str) -> ParsedAnswer:
     current: str | None = None
     for index, line in enumerate(lines):
         if index == title_index:
+            continue
+
+        if in_description:
+            if _is_description(line):
+                description.append(_plain(line))
+                continue
+            in_description = False
+
+        notes_text = _inline_notes(line)
+        if notes_text is not None:
+            current = "notes"
+            notes.append(notes_text)
             continue
 
         section = _section_for(line)
@@ -259,6 +277,7 @@ def parse_answer(source: str) -> ParsedAnswer:
 
     answer = ParsedAnswer(
         title=title,
+        description=" ".join(description),
         meta=tuple(meta),
         ingredients=tuple(ingredients),
         steps=tuple(steps),
@@ -269,7 +288,9 @@ def parse_answer(source: str) -> ParsedAnswer:
     if not answer.parsed:
         # Nothing to lay out. The answer goes back exactly as the model wrote
         # it, and the page shows it in one block with no title and no lists.
-        return replace(answer, title="", meta=(), remainder=source.strip())
+        return replace(
+            answer, title="", description="", meta=(), remainder=source.strip()
+        )
 
     if not answer.title:
         answer = replace(answer, title=_first_ingredient_line(ingredients))
@@ -281,10 +302,11 @@ def _find_title(lines: list[str]) -> tuple[str, int | None]:
     """The name of the dish, and the line it was lifted from.
 
     An answer names the dish in one of three ways: a markdown heading, a
-    "Recipe Name:" label, or a bold span inside its opening sentence. The
-    name is looked for before the first section opener, so that a sentence of
-    preamble written over the top of the recipe does not become the title,
-    and a line stating what the recipe yields is never the name of it.
+    "Recipe Name:" or "Title:" label, or a bold span inside its opening
+    sentence. The name is looked for before the first section opener, so
+    that a sentence of preamble written over the top of the recipe does not
+    become the title, and a line stating what the recipe yields is never the
+    name of it.
     """
     limit = len(lines)
     for index, line in enumerate(lines):
@@ -350,6 +372,30 @@ def _section_for(line: str) -> str | None:
             if lowered == opener or lowered.startswith(opener + " "):
                 return section
     return None
+
+
+def _inline_notes(line: str) -> str | None:
+    """The notes a line states on its own, if it states them as
+    "Notes: <text>" rather than as a heading over a list."""
+    labelled = _labelled(line)
+    if labelled is None or not labelled[1]:
+        return None
+    label = labelled[0].lower()
+    for opener in SECTION_OPENERS["notes"]:
+        if label == opener or label.startswith(opener + " "):
+            return _plain(labelled[1])
+    return None
+
+
+def _is_description(line: str) -> bool:
+    """Whether this line is prose written under the name of the dish rather
+    than a labelled part of the recipe."""
+    return (
+        _section_for(line) is None
+        and _meta_fact(line) is None
+        and _inline_notes(line) is None
+        and not _starts_an_item(line)
+    )
 
 
 def _heading_text(line: str) -> str | None:
