@@ -76,8 +76,8 @@ stages:
       size: 80
     - path: data/descriptions/recipe_descriptions_20261024.jsonl
       hash: md5
-      md5: 91374dcfc69d23520cf1ca418643463a
-      size: 3516961
+      md5: 0dfbf2592f2515f22b8a2290254f5e21
+      size: 3532668
     - path: data/processed/cleaned_recipes.json
       hash: md5
       md5: 8eab36d61aad1983ec16cdcbd871b78f
@@ -88,7 +88,7 @@ stages:
       size: 12241
     - path: src/build/
       hash: md5
-      md5: a28f362416c8d20924e93c43bf4471c6.dir
+      md5: 864179ff04f445c9757f6ef347813218.dir
       size: 49979
       nfiles: 16
     - path: src/core/
@@ -107,8 +107,8 @@ stages:
       nfiles: 10
     - path: src/runtime/
       hash: md5
-      md5: abcbdbe2039a5b398eea1f4b3f2ba8a4.dir
-      size: 95054
+      md5: c39941000d23dbd8936d53eb8b86c0f8.dir
+      size: 99127
       nfiles: 20
     - path: src/snapshot/
       hash: md5
@@ -126,16 +126,16 @@ stages:
     outs:
     - path: build/staging/chunks/
       hash: md5
-      md5: 6d0f361dbe5876e50d5c80d622b8ae27.dir
-      size: 5963184
+      md5: 251bb5c49720a48d2508bda2814cdbb3.dir
+      size: 5975369
       nfiles: 1
   transform:
     cmd: python -m scripts.build_rag --run transform
     deps:
     - path: build/staging/chunks/
       hash: md5
-      md5: 6d0f361dbe5876e50d5c80d622b8ae27.dir
-      size: 5963184
+      md5: 251bb5c49720a48d2508bda2814cdbb3.dir
+      size: 5975369
       nfiles: 1
     - path: scripts/build_rag.py
       hash: md5
@@ -143,7 +143,7 @@ stages:
       size: 12241
     - path: src/build/
       hash: md5
-      md5: a28f362416c8d20924e93c43bf4471c6.dir
+      md5: 864179ff04f445c9757f6ef347813218.dir
       size: 49979
       nfiles: 16
     - path: src/core/
@@ -158,8 +158,8 @@ stages:
       nfiles: 10
     - path: src/runtime/
       hash: md5
-      md5: abcbdbe2039a5b398eea1f4b3f2ba8a4.dir
-      size: 95054
+      md5: c39941000d23dbd8936d53eb8b86c0f8.dir
+      size: 99127
       nfiles: 20
     - path: src/snapshot/
       hash: md5
@@ -180,16 +180,16 @@ stages:
     outs:
     - path: build/staging/transformed_chunks/
       hash: md5
-      md5: 0de85c5244c4be18640e04a19715e3ca.dir
-      size: 56280410
+      md5: 3240d1fa499640e01390bb254cb963b0.dir
+      size: 56486575
       nfiles: 2
   index:
     cmd: python -m scripts.build_rag --run index
     deps:
     - path: build/staging/transformed_chunks/
       hash: md5
-      md5: 0de85c5244c4be18640e04a19715e3ca.dir
-      size: 56280410
+      md5: 3240d1fa499640e01390bb254cb963b0.dir
+      size: 56486575
       nfiles: 2
     - path: scripts/build_rag.py
       hash: md5
@@ -197,7 +197,7 @@ stages:
       size: 12241
     - path: src/build/
       hash: md5
-      md5: a28f362416c8d20924e93c43bf4471c6.dir
+      md5: 864179ff04f445c9757f6ef347813218.dir
       size: 49979
       nfiles: 16
     - path: src/core/
@@ -212,8 +212,8 @@ stages:
       nfiles: 10
     - path: src/runtime/
       hash: md5
-      md5: abcbdbe2039a5b398eea1f4b3f2ba8a4.dir
-      size: 95054
+      md5: c39941000d23dbd8936d53eb8b86c0f8.dir
+      size: 99127
       nfiles: 20
     - path: src/snapshot/
       hash: md5
@@ -232,31 +232,31 @@ stages:
     outs:
     - path: build/staging/index/
       hash: md5
-      md5: 57b766dbbf1af4c44c7ff8d115a5d34d.dir
-      size: 18459889
+      md5: 54763ac13a6e96a0e06833171c552980.dir
+      size: 18488617
       nfiles: 3
   finalise_build:
     cmd: python -m scripts.build_rag --run finalise_build
     deps:
     - path: build/staging/chunks/
       hash: md5
-      md5: 6d0f361dbe5876e50d5c80d622b8ae27.dir
-      size: 5963184
+      md5: 251bb5c49720a48d2508bda2814cdbb3.dir
+      size: 5975369
       nfiles: 1
     - path: build/staging/index/
       hash: md5
-      md5: 57b766dbbf1af4c44c7ff8d115a5d34d.dir
-      size: 18459889
+      md5: 54763ac13a6e96a0e06833171c552980.dir
+      size: 18488617
       nfiles: 3
     - path: build/staging/transformed_chunks/
       hash: md5
-      md5: 0de85c5244c4be18640e04a19715e3ca.dir
-      size: 56280410
+      md5: 3240d1fa499640e01390bb254cb963b0.dir
+      size: 56486575
       nfiles: 2
     - path: configs/base_config.yaml
       hash: md5
-      md5: 2c0597fde3fd2e037a6281ab586aed84
-      size: 1234
+      md5: f13ad1347403b02e2b2caa5bb1224bc8
+      size: 1232
     - path: configs/paths_config.yaml
       hash: md5
       md5: 91aa102c0c01503bc682ee550c886d2d
@@ -271,7 +271,7 @@ stages:
       size: 12241
     - path: src/build/
       hash: md5
-      md5: a28f362416c8d20924e93c43bf4471c6.dir
+      md5: 864179ff04f445c9757f6ef347813218.dir
       size: 49979
       nfiles: 16
     - path: src/core/
@@ -286,8 +286,8 @@ stages:
       nfiles: 10
     - path: src/runtime/
       hash: md5
-      md5: abcbdbe2039a5b398eea1f4b3f2ba8a4.dir
-      size: 95054
+      md5: c39941000d23dbd8936d53eb8b86c0f8.dir
+      size: 99127
       nfiles: 20
     - path: src/snapshot/
       hash: md5
